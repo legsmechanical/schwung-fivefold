@@ -30,7 +30,6 @@ typedef struct { const char *key; float lo, hi; } ff_field;
 static const ff_field kFields[] = {
     { "fold",   FF_FOLD_MIN,  FF_FOLD_MAX },
     { "sym",    -FF_SYM_MAX,  FF_SYM_MAX },
-    { "stages", 1.0f,         (float)FF_STAGES_MAX },
     { "track",  0.0f,         100.0f },
     { "tone",   FF_TONE_MIN,  FF_TONE_MAX },
     { "low",    FF_LOW_MIN,   FF_LOW_MAX },
@@ -63,19 +62,13 @@ static void ff_set(ff_t *I, const char *key, const char *val) {
     float v = strtof(val, &end);
     if (end == val || v != v) return;   /* not a number: leave the knob where it is */
     v = v < d->lo ? d->lo : (v > d->hi ? d->hi : v);
-    if (!strcmp(key, "stages")) { I->f.p.stages = (int)lrintf(v); return; }
     *slot(&I->f.p, key) = v;
 }
 
 static int ff_get(ff_t *I, const char *key, char *buf, int n) {
-    int w;
-    if (!strcmp(key, "stages")) {
-        w = snprintf(buf, (size_t)n, "%d", I->f.p.stages);
-    } else {
-        const float *f = slot(&I->f.p, key);
-        if (!f) return -1;
-        w = snprintf(buf, (size_t)n, "%g", (double)*f);
-    }
+    const float *f = slot(&I->f.p, key);
+    if (!f) return -1;
+    const int w = snprintf(buf, (size_t)n, "%g", (double)*f);
     return (w > 0 && w < n) ? w : -1;
 }
 

@@ -52,10 +52,10 @@ for (const f of findings) {
     if (f.level === "error") bad(line); else console.log("  " + line);
 }
 
-// ---- the page: ONE page of eight, the folder on row one and what is done
+// ---- the page: ONE page of seven, the folder on row one and what is done
 // with its output on row two
 {
-    const want = "fold sym stages track tone low mix out";
+    const want = "fold sym track tone low mix out";
     const { pages } = planPages({ hierarchy, chainParams, visible: () => true });
     const knobPages = pages.filter((p) => p.kind === PAGE_KNOBS);
     const got = knobPages.map((p) => (p.keys || []).join(" ")).join(" | ");

@@ -3,40 +3,34 @@
  * The folding law is the circuit model published in F. Esqueda, H. Pöntynen,
  * V. Välimäki and J. D. Parker, "Virtual Analog Buchla 259 Wavefolder",
  * Proc. DAFx-17, Edinburgh 2017: five op-amp folding cells in parallel beside
- * a direct path (their eqs. 13-18), then the circuit's one-pole low-pass
- * (eqs. 19-21). Nothing here is taken from anyone's code.
+ * a direct path (their eqs. 13-18), and the circuit's one-pole low-pass as
+ * TONE (eqs. 19-21). Nothing here is taken from anyone's code.
+ *
+ * Built to be cheap: the law is a handful of compares, so the cost is the
+ * resampling, and that is held to one 2x halfband each way (12 multiplies a
+ * sample). Everything else runs at the base rate. Second-order antiderivative
+ * antialiasing (ADAA2) on the 2x signal: under -78 dB of aliasing to 440 Hz
+ * and -60 dB at 1 kHz with FOLD full, as clean as 4x with ADAA1, at half the
+ * cost.
  *
  * What this adds to the circuit, because an effect is fed arbitrary audio and
  * not a 5 V sine:
- *   - antialiasing by second-order antiderivative antialiasing (ADAA2) on 8x
- *     oversampling. The paper's polyBLAMP needs the input to be a known
- *     sinusoid; ADAA works on any signal.
- *   - STAGES: up to three folders in series, each driven by FOLD again.
  *   - TRACK: an envelope normalizer that drives the folder as if every input
  *     were full scale, and puts the input's envelope back afterwards.
  *   - LOW: a crossover below which the signal is not folded at all.
- *   - TONE as a knob: the circuit's own 1.33 kHz is on it, off by default.
- *   - level: each stage's output is held at the input's RMS for a full-swing
- *     sine, so FOLD and STAGES change the timbre and not the loudness.
+ *   - level: the output is held near the input's loudness as FOLD moves,
+ *     without letting a folded sine peak above the input.
  *
  * Interleaved stereo float at 44100 Hz, in place. No host types.
  */
 #ifndef FIVEFOLD_H
 #define FIVEFOLD_H
 
-#include <stdint.h>
-
-#define FF_SR            44100.0
-#ifndef FF_OS_LOG2
-#define FF_OS_LOG2       3          /* oversampling = 2^this */
-#endif
-#define FF_OS            (1 << FF_OS_LOG2)
-#define FF_SR_OS         (FF_SR * FF_OS)
+#define FF_SR            44100.0f   /* the folder runs at twice this */
 
 #define FF_FOLD_MIN      0.0f      /* % */
 #define FF_FOLD_MAX      100.0f
 #define FF_SYM_MAX       100.0f    /* +/- % */
-#define FF_STAGES_MAX    3
 #define FF_TONE_MIN      200.0f    /* Hz */
 #define FF_TONE_MAX      20000.0f  /* = off */
 #define FF_TONE_259      1330.0f   /* the circuit's own: 1/(2 pi RF2 C), eq. 20 */
@@ -49,17 +43,17 @@
  * 0 % = 0.6 V, the first cell's threshold (below it the circuit is a plain
  * gain of 5, so any travel there would be dead), 50 % = 2.45 V, 100 % = 10 V,
  * the top of the range the paper sweeps (its Fig. 8). */
-#define FF_VOLTS_MIN     0.6
-#define FF_VOLTS_MAX     10.0
-#define FF_COMP_N        65         /* level table: FOLD steps (log volts) */
+#define FF_VOLTS_MIN     0.6f
+#define FF_VOLTS_MAX     10.0f
+#define FF_COMP_N        33         /* level table: FOLD steps (log volts) */
 
-/* halfband FIR lengths (4k+3): 1x<->2x, 2x<->4x, 4x<->8x */
-#define FF_HB_MAXN       79
+#define FF_SEGS          5          /* the law's linear pieces: -5..5 */
+#define FF_HB_MAXN       47         /* halfband taps (4k+3) */
+#define FF_DLY           32         /* base-rate delay line, a power of 2 */
 
 typedef struct {
     float fold;     /* %, 0..100 */
     float sym;      /* %, -100..100 */
-    int stages;     /* 1..3 */
     float track;    /* %, 0..100 */
     float tone;     /* Hz; FF_TONE_MAX = off */
     float low;      /* Hz; FF_LOW_MIN = off */
@@ -70,61 +64,49 @@ typedef struct {
 /* A halfband's state: a ring of its input history, stored twice over so a
  * read of the last n samples is one contiguous run from pos. */
 typedef struct {
-    int n;                  /* history length */
-    int pos;
+    int n, pos;
     float ring[2 * FF_HB_MAXN];
 } ff_hb;
 
-/* A halfband's taps, as the filters use them: the nonzero off-center taps
- * come in equal pairs, the center tap is 1/2, every other tap is zero. */
+/* A halfband's taps: the nonzero off-center taps come in equal pairs, the
+ * center tap is 1/2, every other tap is zero. */
 typedef struct {
-    int n, half;            /* n = 4k+3 taps; half = pairs */
+    int n, half;
     float g[FF_HB_MAXN / 4 + 1];
 } ff_hbk;
 
-typedef struct { double b0, b1, b2, a1, a2, z1, z2; } ff_biquad;
-
-/* the law's second antiderivative on one linear segment: al x^3 + be x^2 + ga x */
-typedef struct { double al, be, ga; } ff_seg;
+typedef struct { float b0, b1, b2, a1, a2, z1, z2; } ff_biquad;
 
 typedef struct {
-    ff_hb up[3], dn[3];
-    ff_biquad lp[2], hp[2];   /* LR4 = two Butterworth 2nds each side */
-    ff_biquad inter[FF_STAGES_MAX - 1];  /* band limit between stages */
-    double x1[FF_STAGES_MAX], x2[FF_STAGES_MAX];  /* ADAA2: last two inputs per stage */
-    int s1[FF_STAGES_MAX], s2[FF_STAGES_MAX];     /* their law segments */
-    double D12[FF_STAGES_MAX];      /* F2[x1, x2] */
-    double tone_z;            /* one-pole state */
-    double dc_x, dc_y;        /* DC blocker */
+    ff_hb up, dn;
+    ff_biquad lp[2], hp[2];   /* LOW: LR4 = two Butterworth 2nds each side */
+    float x1, x2;             /* ADAA: the last two oversampled inputs */
+    int s1, s2;               /* their segments of the law */
+    float h1, h2;             /* TRACK: the last two samples, to read a peak */
+    float dry[FF_DLY], lo[FF_DLY];   /* delayed to meet the folded path */
+    float dc_x, dc_y, tone_z;
 } ff_chan;
 
 typedef struct {
     fivefold_params p;
     ff_chan ch[2];
-    /* halfband taps, shared by both channels; non-zero taps only */
-    ff_hbk hb[3];
-    ff_seg seg[11];           /* per law segment, -5..5 */
-    /* smoothed controls (per input frame) */
-    double s_volts, s_sym, s_track, s_mix, s_out, s_tone, s_low;
-    double stage_w[FF_STAGES_MAX];  /* crossfade weight of each stage's output */
-    double env;               /* TRACK's follower, both channels linked */
-    double env_att, env_rel;
-    double tone_b, tone_a;    /* current one-pole coefficients */
-    double low_designed;      /* the corner the crossover was built for */
-    int active;               /* stages running: up to the last one heard */
-    int fresh;                /* first block: start AT the targets */
+    ff_hbk hb;
+    float sl[2 * FF_SEGS + 1], of[2 * FF_SEGS + 1];   /* law = sl v + of, per segment */
+    double al[2 * FF_SEGS + 1], be[2 * FF_SEGS + 1], ga[2 * FF_SEGS + 1];   /* F2 = al v^3 + be v^2 + ga v */
+    float gback[FF_DLY];      /* TRACK's gain back, delayed with the signal */
+    int dpos, latency;        /* base-rate frames through the resamplers */
+    float s_volts, s_sym, s_track, s_mix, s_out, s_tone, s_low;
+    float env, env_rel;       /* TRACK's peak follower */
+    int hold, hold_n;
+    float tone_b, tone_a, low_designed;
+    int fresh;
 } fivefold;
 
 void fivefold_init(fivefold *f);
 void fivefold_process(fivefold *f, float *lr, int frames);
 
-/* The circuit's static law and its antiderivative, exposed for the tests:
- * V'_out (eq. 18) in volts for an input in volts. */
-double fivefold_law(double v);
-double fivefold_law_integral(double v);
-double fivefold_law_integral2(double v);
-
-/* FOLD % -> circuit input amplitude in volts */
-double fivefold_volts(float fold);
+/* exposed for the tests */
+double fivefold_law(double v);              /* V'out for Vin, eqs. 13-18 */
+float fivefold_volts(float fold);           /* FOLD % -> circuit volts */
 
 #endif

@@ -8,15 +8,28 @@ model in Esqueda, Pöntynen, Välimäki, Parker, "Virtual Analog Buchla 259 Wave
 
 - `dsp/fivefold.{h,c}` — the effect. Interleaved stereo float in place, no host types.
 - `src/fivefold_module.c` — the host contract only (audio_fx v2, int16, stringly params, state).
-- `src/module.json` — ONE page of eight: FOLD SYM STAGE TRACK / TONE LOW MIX OUT.
+- `src/module.json` — ONE page of seven: FOLD SYM TRACK / TONE LOW MIX OUT.
 - `tests/test_fivefold.c` — the laws measured on the output, plus the host contract.
   `tools/pages_check.mjs` runs upstream's validator and planner; `tools/check_help.mjs` measures help
   lines in pixels. Both need `SCHWUNG_SRC` (default `../schwung-current`).
 - `dsp/fivefold_comp.h` — GENERATED level table (`tools/probe/comp_gen.c`). Regenerate it when the
   law, the band limits or the resamplers change; `test_level` fails if it no longer holds.
-- `tools/probe/` — measurement programs (alias, ADAA2 conditioning, device bench). Not shipped.
+- `tools/probe/` — measurement programs (alias, level table, device bench). Not shipped.
 
 ## Rules that bite
+
+- **CPU comes first** (Josh, 2026-12-14): "optimization and resource conservation is critical … cm4
+  is constrained. i want it to sound musical and close." Close to the 259, not a full model. STAGE
+  (folders in series) was cut: not on the 259, and it multiplied cost and aliasing. One path: 2x,
+  ADAA2, one 47-tap halfband each way, everything else at 1x. 0.5-0.7 % of a CM5 core.
+- **The test Move is a CM5** (Cortex-A76 @ 2.4 GHz), not a CM4 (A72 @ 1.5 GHz). Figures measured on
+  it understate a stock Move's cost about 2x; earlier notes saying "A72" were wrong.
+- **2x ADAA2 beats 4x ADAA1** on both counts: as clean or cleaner, at half the cost. ADAA2 on one
+  linear piece is the law at the mean of three samples, so it costs no more than ADAA1 there.
+- **TRACK must not move on a steady tone.** A 1 ms attack follower sagged between peaks and read
+  them where the samples landed; the folder turned the wobble into sidebands 20 dB over the
+  aliasing at 1 kHz. Instant attack, parabolic peak, 50 ms hold. `test_track` compares TRACK 100
+  against TRACK 0 at the same drive.
 
 - **ADAA2 must never subtract antiderivatives.** The textbook form `2 (D01 - D12) / (x0 - x2)` with
   `D = (F2(a) - F2(b)) / (a - b)` is ill-conditioned: F2 is ~800 at 10 V, and a 1e-4 V wobble on a
@@ -27,25 +40,24 @@ model in Esqueda, Pöntynen, Välimäki, Parker, "Virtual Analog Buchla 259 Wave
 - **Thresholds are b/a, not the printed T.** The paper rounds T to four places; as printed the law
   steps by up to 4.2 mV (cell V5) where a cell switches on. `test_law` checks continuity exactly at
   each threshold.
-- **The cost was the resamplers, not the folding.** Halfbands that test every tap for zero and
-  `memmove` their history per sample cost half the budget. They are polyphase now: symmetric tap
-  pairs, the center phase a plain delay, a doubled ring buffer. Controls smooth per input frame,
-  not per 8x sample. Measure on the device (`tools/probe/bench.c`), not the Mac: the Mac said 1 %
-  when the Move said 11 %.
-- **gcc 12.2 (aarch64) ICEs** vectorizing the test file's `fmax` reduction at `-O3`. The module
-  builds fine at `-O3`; for an on-device test run, compile the test file at `-O2`.
+- **Resamplers are polyphase**: symmetric tap pairs, the center phase a plain delay, a doubled ring
+  buffer. Controls ramp per block. Measure on the device (`tools/probe/bench.c`), not the Mac: the
+  Mac once said 1 % when the Move said 11 %.
+- **The dry and low bands are delayed by `latency` (23 frames)** to meet the folded path;
+  `test_alignment` catches a frame off (MIX 50 combs at 5 kHz, LOW's bands stop summing flat).
+- **gcc 12.2 (aarch64) ICEs** vectorizing the test file's `fmax` reductions, even at `-O2`. The
+  module builds fine at `-O3`; for an on-device test run, compile the test file with
+  `-O2 -fno-tree-vectorize`.
 - **No process-global state.** `create_instance` runs on the loader thread; the segment table lives
   in the instance.
-- A switched-on stage is PRIMED (its ADAA state and the band-limit filter feeding it settled at the
-  current input) and fades in; stages above the last one heard do not run.
 - `-O3`, not `-Ofast`. Compiler pinned at gcc 12.2.0; `build.sh` reads the pin out of the `.so`.
 - Install to the STOCK tree only (`schwung/modules/audio_fx/fivefold`); dbx-host's `audio_fx` is a
   symlink to it.
-- **Level is held by a table, capped at the peak.** Uncorrected, the output fell 8-23 dB as FOLD
-  and STAGES rose. Matching loudness alone put a folded sine's peaks up to 7 dB over the input's,
+- **Level is held by a table, capped at the peak.** Uncorrected, the output fell 8 dB and more as
+  FOLD rose. Matching loudness alone put a folded sine's peaks up to 7 dB over the input's,
   and the chain is int16, so the table restores loudness only as far as the peak allows.
 - **TONE defaults to off** (the ask was "aggressive"); 1330 Hz, the circuit's own filter, is on the
-  knob. At STAGE 3 it takes 12 dB off.
+  knob.
 - The UI and help say "west coast" and "a classic timbre circuit", not the product's name; the paper
   is cited by its title in source and README.
 

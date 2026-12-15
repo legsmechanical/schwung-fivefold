@@ -21,61 +21,90 @@
  * Eq. 18 sums them, with the direct path:
  *   V'_out = -12.000 V1 - 27.777 V2 - 21.428 V3 + 17.647 V4 + 36.363 V5 + 5 Vin
  *
- * Per cell, outside its dead zone, with s = sgn(v), m = |v|:
- *   law   G (a v - b s)
- *   F1    G (a m^2/2 - b m + C),            C = b T - a T^2 / 2
- *   F2    s G (a m^3/6 - b m^2/2 + C m + D), D = -a T^3/6 + b T^2/2 - C T
- * so each is 0 at the threshold and the integrals are continuous. Folded
- * into one table, ordered by threshold so a loop stops at the first cell
- * the input does not reach.
+ * Ordered by threshold, so a loop stops at the first cell not reached.
  */
-typedef struct {
-    double T, la, lb;            /* law: la v - lb s */
-    double q2, q1, q0;           /* F1: (q2 m + q1) m + q0 */
-    double c3, c2, c1, c0;       /* F2: s (((c3 m + c2) m + c1) m + c0) */
-} ff_cell;
-
-#define CELL_C(A, B, T) ((B) * (T) - 0.5 * (A) * (T) * (T))
-#define CELL(A, B, G) CELL_T(A, B, (B) / (A), G)
-#define CELL_T(A, B, T, G) { (T), (G) * (A), (G) * (B), \
-    0.5 * (G) * (A), -(G) * (B), (G) * CELL_C(A, B, T), \
-    (G) * (A) / 6.0, -0.5 * (G) * (B), (G) * CELL_C(A, B, T), \
-    (G) * (-(A) * (T) * (T) * (T) / 6.0 + 0.5 * (B) * (T) * (T) - CELL_C(A, B, T) * (T)) }
-
-static const ff_cell kCell[5] = {
-    CELL(0.8333, 0.5000, -12.000),   /* V1, T 0.6000 */
-    CELL(0.5743, 1.0338,  17.647),   /* V4, T 1.8001 */
-    CELL(0.3768, 1.1281, -27.777),   /* V2, T 2.9939 */
-    CELL(0.2673, 1.0907,  36.363),   /* V5, T 4.0804 */
-    CELL(0.2829, 1.5446, -21.428),   /* V3, T 5.4599 */
-};
+static const double kA[5] = { 0.8333, 0.5743, 0.3768, 0.2673, 0.2829 };   /* V1 V4 V2 V5 V3 */
+static const double kB[5] = { 0.5000, 1.0338, 1.1281, 1.0907, 1.5446 };
+static const double kG[5] = { -12.000, 17.647, -27.777, 36.363, -21.428 };
+static const float kT[5] = { 0.5000f / 0.8333f, 1.0338f / 0.5743f, 1.1281f / 0.3768f,
+                             1.0907f / 0.2673f, 1.5446f / 0.2829f };
 #define K_DIRECT 5.0
 
 double fivefold_law(double v) {
     const double m = fabs(v), s = v < 0.0 ? -1.0 : 1.0;
     double y = K_DIRECT * v;
-    for (int k = 0; k < 5 && m > kCell[k].T; k++) y += kCell[k].la * v - kCell[k].lb * s;
+    for (int k = 0; k < 5 && m > kB[k] / kA[k]; k++) y += kG[k] * (kA[k] * v - kB[k] * s);
     return y;
 }
 
-double fivefold_law_integral(double v) {
-    const double m = fabs(v);
-    double F = 0.5 * K_DIRECT * v * v;
-    for (int k = 0; k < 5 && m > kCell[k].T; k++) F += (kCell[k].q2 * m + kCell[k].q1) * m + kCell[k].q0;
-    return F;
+float fivefold_volts(float fold) {
+    float p = fold / 100.0f;
+    p = p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
+    return FF_VOLTS_MIN * powf(FF_VOLTS_MAX / FF_VOLTS_MIN, p);
 }
 
-double fivefold_law_integral2(double v) {
-    const double m = fabs(v), s = v < 0.0 ? -1.0 : 1.0;
-    double P = 0.0;
-    for (int k = 0; k < 5 && m > kCell[k].T; k++)
-        P += ((kCell[k].c3 * m + kCell[k].c2) * m + kCell[k].c1) * m + kCell[k].c0;
-    return K_DIRECT * v * v * v / 6.0 + s * P;
+/* ---- the law, per linear segment, and its ADAA ---------------------------
+ *
+ * Segment j (-5..5) is the signed count of cells switched on; on it the law
+ * is sl v + of. First-order ADAA outputs the MEAN of the law over the step
+ * from the last input to this one. On one segment that is just the law at
+ * the step's midpoint, exactly. Across kinks it is the length-weighted mean
+ * of each piece's midpoint value. No antiderivative is ever subtracted, so
+ * nothing cancels however small the step: float is enough.
+ */
+static inline int seg_of(float v) {
+    const float m = fabsf(v);
+    int n = 0;
+    while (n < FF_SEGS && m > kT[n]) n++;
+    return v < 0.0f ? -n : n;
 }
 
-double fivefold_volts(float fold) {
-    const double p = fold / 100.0;
-    return FF_VOLTS_MIN * pow(FF_VOLTS_MAX / FF_VOLTS_MIN, p < 0 ? 0 : (p > 1 ? 1 : p));
+static inline float seg_edge(int j) { return j >= 0 ? kT[j] : -kT[-j - 1]; }
+
+static inline float seg_law(const fivefold *f, int j, float v) {
+    return f->sl[j + FF_SEGS] * v + f->of[j + FF_SEGS];
+}
+
+/* ADAA2: y = 2 F2[x0, x1, x2]. On one segment F2 is a cubic and that is the
+ * law at the mean of the three, exactly: the common case, in float. Across a
+ * kink, each first difference F2[a, b] (the mean of F1 over [a, b]) is
+ * integrated piece by piece from the cubics' own divided differences, in
+ * double, and only the outer difference divides. Never by subtracting F2
+ * values, which cancel to nothing. */
+static inline double seg_dd(const fivefold *f, int j, double u, double w) {
+    const int i = j + FF_SEGS;
+    return f->al[i] * (u * u + u * w + w * w) + f->be[i] * (u + w) + f->ga[i];
+}
+
+static double adaa2_d(const fivefold *f, double a, int sa, double b, int sb) {
+    if (sa == sb) return seg_dd(f, sa, a, b);
+    if (sa > sb) { double t = a; a = b; b = t; int ts = sa; sa = sb; sb = ts; }
+    double acc = 0.0, u = a;
+    for (int j = sa; j < sb; j++) {
+        const double w = seg_edge(j);
+        acc += (w - u) * seg_dd(f, j, u, w);
+        u = w;
+    }
+    acc += (b - u) * seg_dd(f, sb, u, b);
+    return acc / (b - a);
+}
+
+static inline float fold_adaa(const fivefold *f, ff_chan *c, float x0) {
+    const int s0 = seg_of(x0), s1 = c->s1, s2 = c->s2;
+    const float x1 = c->x1, x2 = c->x2;
+    float y;
+    if (s0 == s1 && s1 == s2) {
+        y = seg_law(f, s0, (x0 + x1 + x2) * (1.0f / 3.0f));
+    } else if (fabsf(x0 - x2) > 1e-5f) {
+        const double d01 = adaa2_d(f, x0, s0, x1, s1), d12 = adaa2_d(f, x1, s1, x2, s2);
+        y = (float)(2.0 * (d01 - d12) / ((double)x0 - (double)x2));
+    } else {
+        const float m = (x0 + x1 + x2) * (1.0f / 3.0f);
+        y = seg_law(f, seg_of(m), m);
+    }
+    c->x2 = x1; c->s2 = s1;
+    c->x1 = x0; c->s1 = s0;
+    return y;
 }
 
 /* ---- halfband resamplers ----------------------------------------------- */
@@ -116,8 +145,8 @@ static inline void ring_push(ff_hb *r, float x) {
 }
 
 /* 1 in, 2 out: zero-stuffing then filtering with 2h. One phase meets only
- * the center tap (a delay); the other meets the pairs. History: 2*half. */
-static void hb_up(ff_hb *u, const ff_hbk *k, float x, float *out2) {
+ * the center tap (a delay); the other meets the pairs. */
+static inline void hb_up(ff_hb *u, const ff_hbk *k, float x, float *out2) {
     ring_push(u, x);
     const float *h = u->ring + u->pos;
     const int H = k->half;
@@ -127,10 +156,10 @@ static void hb_up(ff_hb *u, const ff_hbk *k, float x, float *out2) {
     out2[1] = h[H - 1];
 }
 
-/* 2 in, 1 out. History: n. */
-static float hb_down(ff_hb *d, const ff_hbk *k, const float *in2) {
-    ring_push(d, in2[0]);
-    ring_push(d, in2[1]);
+/* 2 in, 1 out */
+static inline float hb_down(ff_hb *d, const ff_hbk *k, float a, float b) {
+    ring_push(d, a);
+    ring_push(d, b);
     const float *h = d->ring + d->pos;
     const int c = (k->n - 1) / 2;
     float y = 0.5f * h[c];
@@ -138,226 +167,159 @@ static float hb_down(ff_hb *d, const ff_hbk *k, const float *in2) {
     return y;
 }
 
-/* ---- small filters ------------------------------------------------------ */
+/* ---- small filters, at the base rate ----------------------------------- */
 
 static void bq_set(ff_biquad *b, double fc, int highpass) {
-    const double w = 2.0 * M_PI * fc / FF_SR_OS;
+    const double w = 2.0 * M_PI * fc / FF_SR;
     const double cw = cos(w), al = sin(w) / (2.0 * 0.70710678118654752);
     const double a0 = 1.0 + al;
-    if (highpass) {
-        b->b0 = (1.0 + cw) / 2.0 / a0; b->b1 = -(1.0 + cw) / a0; b->b2 = b->b0;
-    } else {
-        b->b0 = (1.0 - cw) / 2.0 / a0; b->b1 = (1.0 - cw) / a0; b->b2 = b->b0;
-    }
-    b->a1 = -2.0 * cw / a0;
-    b->a2 = (1.0 - al) / a0;
+    const double b0 = highpass ? (1.0 + cw) / 2.0 : (1.0 - cw) / 2.0;
+    b->b0 = (float)(b0 / a0);
+    b->b1 = (float)((highpass ? -(1.0 + cw) : (1.0 - cw)) / a0);
+    b->b2 = b->b0;
+    b->a1 = (float)(-2.0 * cw / a0);
+    b->a2 = (float)((1.0 - al) / a0);
 }
 
-static inline double bq_run(ff_biquad *b, double x) {
-    const double y = b->b0 * x + b->z1;
+static inline float bq_run(ff_biquad *b, float x) {
+    const float y = b->b0 * x + b->z1;
     b->z1 = b->b1 * x - b->a1 * y + b->z2;
     b->z2 = b->b2 * x - b->a2 * y;
     return y;
 }
 
+/* ---- level -------------------------------------------------------------
+ *
+ * The folder's loudness falls by 8 dB and more as FOLD rises (a fold spreads
+ * the energy into harmonics, and the peaks come back down). With TRACK the
+ * folder always sees a full-swing wave at the FOLD voltage, so that loudness
+ * is a function of FOLD alone. fivefold_comp.h holds the gain that restores
+ * it, capped so a folded sine never peaks above the input (folds are spiky,
+ * and the chain is int16). Measured on THIS processing path by
+ * tools/probe/comp_gen.c: regenerate it when the law, the resamplers or the
+ * band limits change; test_level checks it still holds.
+ */
+#ifdef FF_COMP_GEN
+#define COMP(q) 1.0f     /* measuring: no correction but the direct-path scale */
+#else
+#include "fivefold_comp.h"
+#define COMP(q) kComp[q]
+#endif
+
+static float level_gain(float volts) {
+    float pos = logf(volts / FF_VOLTS_MIN) / logf(FF_VOLTS_MAX / FF_VOLTS_MIN) * (FF_COMP_N - 1);
+    pos = pos < 0.0f ? 0.0f : (pos > FF_COMP_N - 1 ? (float)(FF_COMP_N - 1) : pos);
+    int q = (int)pos;
+    if (q > FF_COMP_N - 2) q = FF_COMP_N - 2;
+    const float comp = COMP(q) + (COMP(q + 1) - COMP(q)) * (pos - q);
+    /* below 1 V the circuit is nearly linear with gain 5: scale so FOLD at
+     * its bottom is unity gain */
+    return comp / (float)(K_DIRECT * (volts < 1.0f ? volts : 1.0f));
+}
+
 /* ---- the effect --------------------------------------------------------- */
 
 #define SMOOTH_MS   10.0
-#define ENV_ATT_MS  1.0
+#define ENV_HOLD_MS 50.0
 #define ENV_REL_MS  80.0
-#define ENV_FLOOR   1e-3     /* -60 dBFS: TRACK will not lift anything quieter */
+#define ENV_FLOOR   1e-3f    /* -60 dBFS: TRACK will not lift anything quieter */
 #define DC_HZ       10.0
-#define INTER_HZ    18000.0  /* between stages: the audio band and no more */     /* volts: below this step, the law at the midpoint */
 
-
-static double stage_weight_target(int stages, int k) { return (stages == k + 1) ? 1.0 : 0.0; }
-
-/* ---- ADAA2 -------------------------------------------------------------
- *
- * Second-order antiderivative antialiasing (Bilbao, Esqueda, Parker,
- * Välimäki, "Antiderivative antialiasing for memoryless nonlinearities",
- * IEEE SPL 2017): y = 2 F2[x0, x1, x2], the second divided difference of the
- * law's second antiderivative.
- *
- * Never by subtracting F2 values: at 10 V, F2 is ~800, and two nested
- * divided differences of it over a small step leave nothing but rounding (a
- * 1e-4 V wobble on a 10 V offset came out 100 V wrong). Instead the law is
- * taken as what it is, linear between kinks, so F2 is a cubic per segment:
- *   - three inputs in one segment: F2[x0,x1,x2] of a cubic is exact and cheap,
- *     alpha (x0 + x1 + x2) + beta, i.e. the law at their mean
- *   - otherwise each first difference D = F2[a, b], the mean of F1 over
- *     [a, b], is integrated segment by segment from the cubics' own divided
- *     differences, which carry no cancellation at any step size; only the
- *     outer difference divides, and a span too small to divide by is a span
- *     too small to alias, so it takes the law at the mean.
- *
- * Segments are numbered by signed cell count: -5..5, 0 the dead zone of
- * every cell around 0. Per segment, F2(x) = alpha x^3 + beta x^2 + gamma x + c.
- */
-#define SEGS 5
-#define ADAA2_SPAN 1e-6      /* volts: below this, x0 - x2 is not divided by */
-
-/* per instance (filled by init): no process-global state to race over */
-static void seg_table(ff_seg *kSeg) {
-    for (int n = -SEGS; n <= SEGS; n++) {
-        const int m = n < 0 ? -n : n;
-        const double s = n < 0 ? -1.0 : 1.0;
-        double c3 = 0, c2 = 0, c1 = 0;
-        for (int k = 0; k < m; k++) { c3 += kCell[k].c3; c2 += kCell[k].c2; c1 += kCell[k].c1; }
-        /* s (c3 m^3 + c2 m^2 + c1 m) with m = s x */
-        kSeg[n + SEGS].al = K_DIRECT / 6.0 + c3;
-        kSeg[n + SEGS].be = s * c2;
-        kSeg[n + SEGS].ga = c1;
-    }
-}
-
-static inline int seg_of(double x) {
-    const double m = fabs(x);
-    int n = 0;
-    while (n < SEGS && m > kCell[n].T) n++;
-    return x < 0.0 ? -n : n;
-}
-
-/* the edge between segment j and j + 1 */
-static inline double seg_edge(int j) { return j >= 0 ? kCell[j].T : -kCell[-j - 1].T; }
-
-/* F2[u, w] on one segment: the cubic's divided difference, = F1 when u == w */
-static inline double seg_dd(const ff_seg *kSeg, int j, double u, double w) {
-    const ff_seg *g = &kSeg[j + SEGS];
-    return g->al * (u * u + u * w + w * w) + g->be * (u + w) + g->ga;
-}
-
-/* F2[a, b], the mean of F1 over [a, b] */
-static double adaa2_d(const ff_seg *kSeg, double a, int sa, double b, int sb) {
-    if (sa == sb) return seg_dd(kSeg, sa, a, b);
-    if (sa > sb) { double t = a; a = b; b = t; int ts = sa; sa = sb; sb = ts; }
-    double acc = 0.0, u = a;
-    for (int j = sa; j < sb; j++) {
-        const double w = seg_edge(j);
-        acc += (w - u) * seg_dd(kSeg, j, u, w);
-        u = w;
-    }
-    acc += (b - u) * seg_dd(kSeg, sb, u, b);
-    return acc / (b - a);
-}
-
-static inline double fold_adaa(const ff_seg *kSeg, ff_chan *c, int k, double x0) {
-    const double x1 = c->x1[k], x2 = c->x2[k];
-    const int s0 = seg_of(x0), s1 = c->s1[k], s2 = c->s2[k];
-    const double D01 = adaa2_d(kSeg, x0, s0, x1, s1);
-    double y;
-    if (s0 == s1 && s1 == s2) {
-        const ff_seg *g = &kSeg[s0 + SEGS];
-        y = 2.0 * (g->al * (x0 + x1 + x2) + g->be);
-    } else if (fabs(x0 - x2) > ADAA2_SPAN) {
-        y = 2.0 * (D01 - c->D12[k]) / (x0 - x2);
-    } else {
-        y = fivefold_law((x0 + x1 + x2) * (1.0 / 3.0));
-    }
-    c->x2[k] = x1; c->s2[k] = s1;
-    c->x1[k] = x0; c->s1[k] = s0;
-    c->D12[k] = D01;
-    return y;
-}
-
-/* A stage switched on starts as if its input had been sitting at x: its
- * first output is the law at x, with nothing to ring. */
-static void fold_prime(ff_chan *c, int k, double x) {
-    c->x1[k] = c->x2[k] = x;
-    c->s1[k] = c->s2[k] = seg_of(x);
-    c->D12[k] = fivefold_law_integral(x);   /* F2[x, x] = F1(x) */
-}
-
-/* The folder's loudness swings by 10 dB and more as FOLD and STAGES move
- * (a fold spreads the energy into harmonics, much of it, at three stages,
- * above the audio band). With TRACK the folder always sees a full-swing wave
- * at the FOLD voltage, so that loudness is a function of FOLD and the stage.
- * fivefold_comp.h holds the gain that restores it, capped so a folded sine
- * never peaks above the input (folds are spiky: matching loudness alone put
- * peaks up to 7 dB over, and the chain is int16). Measured on THIS processing
- * path (a full-swing 220 Hz sine, TRACK 0, TONE and LOW off, so the band
- * limits count) by
- * tools/probe/comp_gen.c. Regenerate it when the law, the band limits or the
- * resamplers change; test_level checks it still holds. */
-#ifdef FF_COMP_GEN
-static const float kComp[FF_STAGES_MAX][FF_COMP_N] = { { 0 } };
-#define COMP(s, q) 1.0
-#else
-#include "fivefold_comp.h"
-#define COMP(s, q) kComp[s][q]
-#endif
-
-/* 1x<->2x carries the audio band's edge and needs the taps; each later
- * stage has a wider transition and needs fewer. */
-static const int kHbN[3] = { 79, 23, 11 };
-static const double kHbBeta[3] = { 8.0, 7.0, 7.0 };
+#define HB_N     47        /* 12 nonzero tap pairs */
+#define HB_BETA  7.0
 
 void fivefold_init(fivefold *f) {
     memset(f, 0, sizeof *f);
     f->p.fold = 50.0f;
     f->p.sym = 0.0f;
-    f->p.stages = 1;
     f->p.track = 100.0f;
     f->p.tone = FF_TONE_MAX;
     f->p.low = FF_LOW_MIN;
     f->p.mix = 100.0f;
     f->p.out = 0.0f;
-    for (int l = 0; l < FF_OS_LOG2; l++) hb_design(&f->hb[l], kHbN[l], kHbBeta[l]);
-    for (int c = 0; c < 2; c++) {
-        for (int l = 0; l < FF_OS_LOG2; l++) {
-            f->ch[c].up[l].n = 2 * f->hb[l].half;
-            f->ch[c].dn[l].n = kHbN[l];
-        }
-        for (int s = 0; s < FF_STAGES_MAX - 1; s++) bq_set(&f->ch[c].inter[s], INTER_HZ, 0);
+
+    for (int j = -FF_SEGS; j <= FF_SEGS; j++) {
+        const int m = j < 0 ? -j : j;
+        const double s = j < 0 ? -1.0 : 1.0;
+        double sl = K_DIRECT, of = 0.0;
+        for (int k = 0; k < m; k++) { sl += kG[k] * kA[k]; of -= kG[k] * kB[k] * s; }
+        f->sl[j + FF_SEGS] = (float)sl;
+        f->of[j + FF_SEGS] = (float)of;
+        /* F2 on this segment, with F1 continuous through every kink:
+         * F1 = sl v^2/2 + of v + k1, F2 = sl v^3/6 + of v^2/2 + k1 v + k2 */
+        f->al[j + FF_SEGS] = sl / 6.0;
+        f->be[j + FF_SEGS] = of / 2.0;
     }
-    f->env_att = exp(-1.0 / (ENV_ATT_MS * 1e-3 * FF_SR_OS));
-    f->env_rel = exp(-1.0 / (ENV_REL_MS * 1e-3 * FF_SR_OS));
+    /* k1 per segment: 0 in the middle, then carried out through each edge so
+     * F1 is continuous; F1 is even, so the negative side mirrors */
+    f->ga[FF_SEGS] = 0.0;
+    for (int n = 1; n <= FF_SEGS; n++) {
+        const double T = kT[n - 1];
+        const double sa = f->sl[FF_SEGS + n - 1], oa = f->of[FF_SEGS + n - 1];
+        const double sb = f->sl[FF_SEGS + n], ob = f->of[FF_SEGS + n];
+        f->ga[FF_SEGS + n] = f->ga[FF_SEGS + n - 1] + 0.5 * (sa - sb) * T * T + (oa - ob) * T;
+        f->ga[FF_SEGS - n] = f->ga[FF_SEGS + n];
+    }
+
+    /* Latency in base frames. The halfband delays by its center c = (n-1)/2
+     * samples each way at 2x, less one where a pair is decimated, plus one
+     * for ADAA2's own delay: 2c at 2x, c frames, a whole number. */
+    hb_design(&f->hb, HB_N, HB_BETA);
+    f->latency = (HB_N - 1) / 2;
+    for (int c = 0; c < 2; c++) {
+        f->ch[c].up.n = 2 * f->hb.half;
+        f->ch[c].dn.n = HB_N;
+    }
+
+    f->env_rel = (float)exp(-1.0 / (ENV_REL_MS * 1e-3 * FF_SR));
     f->env = ENV_FLOOR;
-    f->stage_w[0] = 1.0;
-    f->active = 1;
+    f->hold_n = (int)(ENV_HOLD_MS * 1e-3 * FF_SR);
+    for (int i = 0; i < FF_DLY; i++) f->gback[i] = 1.0f;
     f->fresh = 1;
-    seg_table(f->seg);
-    for (int c = 0; c < 2; c++)
-        for (int s = 0; s < FF_STAGES_MAX; s++) fold_prime(&f->ch[c], s, 0.0);
 }
 
 void fivefold_process(fivefold *f, float *lr, int frames) {
     const fivefold_params *p = &f->p;
-    const int stages = p->stages < 1 ? 1 : (p->stages > FF_STAGES_MAX ? FF_STAGES_MAX : p->stages);
+    if (frames <= 0) return;
 
     /* targets */
-    const double t_volts = fivefold_volts(p->fold);
-    const double t_sym = p->sym / 100.0;
-    const double t_track = p->track / 100.0;
-    const double t_mix = p->mix / 100.0;
-    const double t_out = pow(10.0, p->out / 20.0);
-    const double t_tone = p->tone;
-    const double t_low = p->low;
+    const float t_volts = fivefold_volts(p->fold);
+    const float t_sym = p->sym / 100.0f;
+    const float t_track = p->track / 100.0f;
+    const float t_mix = p->mix / 100.0f;
+    const float t_out = powf(10.0f, p->out / 20.0f);
 
-    /* the controls step once per input frame: a 10 ms glide in 23 us steps */
-    const double k = 1.0 - exp(-1.0 / (SMOOTH_MS * 1e-3 * FF_SR));
+    /* Controls glide per block: one-pole toward the target over the block,
+     * reached by a straight ramp across it. A 10 ms glide; no per-sample
+     * transcendental anywhere. */
+    const float kb = f->fresh ? 1.0f : (float)(1.0 - exp(-(double)frames / (SMOOTH_MS * 1e-3 * FF_SR)));
     if (f->fresh) {
         f->s_volts = t_volts; f->s_sym = t_sym; f->s_track = t_track;
-        f->s_mix = t_mix; f->s_out = t_out; f->s_tone = t_tone; f->s_low = t_low;
-        for (int s = 0; s < FF_STAGES_MAX; s++) f->stage_w[s] = stage_weight_target(stages, s);
+        f->s_mix = t_mix; f->s_out = t_out; f->s_tone = p->tone; f->s_low = p->low;
     }
+    const float v0 = f->s_volts, v1 = v0 + (t_volts - v0) * kb;
+    const float sy0 = f->s_sym, sy1 = sy0 + (t_sym - sy0) * kb;
+    const float tr0 = f->s_track, tr1 = tr0 + (t_track - tr0) * kb;
+    const float mx0 = f->s_mix, mx1 = mx0 + (t_mix - mx0) * kb;
+    const float ou0 = f->s_out, ou1 = ou0 + (t_out - ou0) * kb;
+    const float g0 = level_gain(v0), g1 = level_gain(v1);
+    f->s_volts = v1; f->s_sym = sy1; f->s_track = tr1; f->s_mix = mx1; f->s_out = ou1;
+    const float inv = 1.0f / (float)frames;
+    const float dv = (v1 - v0) * inv, dsy = (sy1 * v1 - sy0 * v0) * inv, dtr = (tr1 - tr0) * inv;
+    const float dmx = (mx1 - mx0) * inv, dou = (ou1 - ou0) * inv, dg = (g1 - g0) * inv;
+    float volts = v0, sym_v = sy0 * v0, track = tr0, mix = mx0, out = ou0, gain = g0;
 
-    /* The two corner frequencies move per block, smoothed per block: a
-     * coefficient set per sample would cost a cos/sin each. */
-    const double kb = 1.0 - exp(-(double)frames / (SMOOTH_MS * 1e-3 * FF_SR));
-    if (!f->fresh) {
-        f->s_tone += (t_tone - f->s_tone) * kb;
-        f->s_low += (t_low - f->s_low) * kb;
-    }
-    const int tone_on = f->s_tone < FF_TONE_MAX - 1.0;
+    f->s_tone += (p->tone - f->s_tone) * kb;
+    f->s_low += (p->low - f->s_low) * kb;
+    const int tone_on = f->s_tone < FF_TONE_MAX - 1.0f;
     if (tone_on) {
         /* eq. 21, prewarped so a high TONE lands where it says */
-        const double wcT = 2.0 * tan(M_PI * f->s_tone / FF_SR_OS);
-        f->tone_b = wcT / (2.0 + wcT);
-        f->tone_a = (wcT - 2.0) / (wcT + 2.0);
+        const double wcT = 2.0 * tan(M_PI * f->s_tone / FF_SR);
+        f->tone_b = (float)(wcT / (2.0 + wcT));
+        f->tone_a = (float)((wcT - 2.0) / (wcT + 2.0));
     }
-    const int low_on = f->s_low > FF_LOW_MIN + 0.5;
-    if (low_on && fabs(f->s_low - f->low_designed) > 1e-3) {
+    const int low_on = f->s_low > FF_LOW_MIN + 0.5f;
+    if (low_on && fabsf(f->s_low - f->low_designed) > 1e-3f) {
         for (int c = 0; c < 2; c++)
             for (int s = 0; s < 2; s++) {
                 bq_set(&f->ch[c].lp[s], f->s_low, 0);
@@ -365,128 +327,85 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
             }
         f->low_designed = f->s_low;
     }
-    const double dc_r = 1.0 - 2.0 * M_PI * DC_HZ / FF_SR_OS;
+    const float dc_r = (float)(1.0 - 2.0 * M_PI * DC_HZ / FF_SR);
+    const int lat = f->latency;
+    const int M = FF_DLY - 1;
 
     for (int i = 0; i < frames; i++) {
-        float u[2][FF_OS];
+        volts += dv; sym_v += dsy; track += dtr; mix += dmx; out += dou; gain += dg;
+        const int w = f->dpos, r = (f->dpos - lat) & M;
+        f->dpos = (f->dpos + 1) & M;
+
+        float hi[2], lo[2];
         for (int c = 0; c < 2; c++) {
-            float a[FF_OS], b[FF_OS];
-            float *cur = a, *nxt = b;
-            int n = 1;
-            cur[0] = lr[2 * i + c];
-            for (int l = 0; l < FF_OS_LOG2; l++, n *= 2) {
-                for (int q = 0; q < n; q++) hb_up(&f->ch[c].up[l], &f->hb[l], cur[q], &nxt[2 * q]);
-                float *t = cur; cur = nxt; nxt = t;
+            ff_chan *ch = &f->ch[c];
+            const float x = lr[2 * i + c];
+            ch->dry[w] = x;
+            if (low_on) {
+                /* LR4: the two sides are in phase, and sum to an all-pass */
+                lo[c] = bq_run(&ch->lp[1], bq_run(&ch->lp[0], x));
+                hi[c] = bq_run(&ch->hp[1], bq_run(&ch->hp[0], x));
+            } else {
+                lo[c] = 0.0f;
+                hi[c] = x;
             }
-            memcpy(u[c], cur, sizeof u[c]);
+            ch->lo[w] = lo[c];
         }
 
-        if (f->fresh) f->fresh = 0;
-        else {
-            f->s_volts += (t_volts - f->s_volts) * k;
-            f->s_sym += (t_sym - f->s_sym) * k;
-            f->s_track += (t_track - f->s_track) * k;
-            f->s_mix += (t_mix - f->s_mix) * k;
-            f->s_out += (t_out - f->s_out) * k;
-        }
-        /* Only the stages up to the last one still heard run. A change of
-         * STAGES crossfades between live outputs; a stage switched on is
-         * primed first, and its weight rises from 0 anyway. */
-        int need = 1;
-        for (int s = 0; s < FF_STAGES_MAX; s++) {
-            f->stage_w[s] += (stage_weight_target(stages, s) - f->stage_w[s]) * k;
-            if (s + 1 == stages || f->stage_w[s] > 1e-6) need = s + 1 > need ? s + 1 : need;
-            else f->stage_w[s] = 0.0;
-        }
-        int was = f->active;
-        f->active = need;
-
-        const double volts = f->s_volts;
-        /* below 1 V the circuit is nearly linear with gain 5: scale so FOLD
-         * at its bottom is unity gain, and from 1 V up the folded swing (a
-         * few volts) lands near full scale */
-        const double oscale = 1.0 / (K_DIRECT * (volts < 1.0 ? volts : 1.0));
-        const double sym_v = f->s_sym * volts;
-        double comp[FF_STAGES_MAX];
-        {
-            double pos = log(volts / FF_VOLTS_MIN) / log(FF_VOLTS_MAX / FF_VOLTS_MIN) * (FF_COMP_N - 1);
-            pos = pos < 0.0 ? 0.0 : (pos > FF_COMP_N - 1 ? FF_COMP_N - 1 : pos);
-            int q = (int)pos;
-            if (q > FF_COMP_N - 2) q = FF_COMP_N - 2;
-            const double fr = pos - q;
-            for (int s = 0; s < FF_STAGES_MAX; s++)
-                comp[s] = COMP(s, q) + (COMP(s, q + 1) - COMP(s, q)) * fr;
-        }
-
-        float o[2][FF_OS];
-        for (int j = 0; j < FF_OS; j++) {
-            double hi[2], lo[2];
-            for (int c = 0; c < 2; c++) {
-                const double x = u[c][j];
-                if (low_on) {
-                    ff_chan *ch = &f->ch[c];
-                    lo[c] = bq_run(&ch->lp[1], bq_run(&ch->lp[0], x));
-                    /* LR4: the two sides are in phase, and sum to an all-pass */
-                    hi[c] = bq_run(&ch->hp[1], bq_run(&ch->hp[0], x));
-                } else {
-                    lo[c] = 0.0;
-                    hi[c] = x;
-                }
+        /* TRACK: one follower for both sides, so the image holds. Anything it
+         * does to a steady tone, the folder hears as a change of timbre, so on
+         * a steady tone it must not move at all:
+         *   - each peak is read through the parabola on the three samples
+         *     around it: a sampled peak falls short of the true one by a share
+         *     that drifts with where the samples land (0.25 % at 1 kHz, about
+         *     10 times a second), which came out as sidebands at -52 dB;
+         *   - a peak is taken at once and HELD for 50 ms, longer than a period
+         *     down to 20 Hz, so it never sags between peaks (a sag and snap
+         *     back is a sawtooth on the drive). A peak within 0.5 % of the held
+         *     one renews the hold; after it, an 80 ms release. */
+        float e = 0.0f;
+        for (int c = 0; c < 2; c++) {
+            ff_chan *ch = &f->ch[c];
+            const float a = ch->h2, b = ch->h1, d = hi[c];
+            float pk = fabsf(d);
+            if ((b - a) * (b - d) > 0.0f) {          /* b was a peak */
+                const float den = a - 2.0f * b + d;
+                const float vtx = fabsf(b - 0.125f * (a - d) * (a - d) / den);
+                if (vtx > pk) pk = vtx;
             }
-
-            /* TRACK: one follower for both sides, so the image holds */
-            const double e = fmax(fabs(hi[0]), fabs(hi[1]));
-            f->env = e > f->env ? e + (f->env - e) * f->env_att : e + (f->env - e) * f->env_rel;
-            const double env = f->env > ENV_FLOOR ? f->env : ENV_FLOOR;
-            const double g_in = 1.0 + f->s_track * (1.0 / env - 1.0);
-            const double g_back = 1.0 + f->s_track * (env - 1.0);
-
-            for (int c = 0; c < 2; c++) {
-                ff_chan *ch = &f->ch[c];
-                double v = hi[c] * g_in * volts + sym_v;
-                double y = 0.0;
-                for (int s = 0; s < need; s++) {
-                    if (s >= was) fold_prime(ch, s, v);
-                    const double ys = fold_adaa(f->seg, ch, s, v);
-                    y += f->stage_w[s] * comp[s] * ys;
-                    /* The next folder sees the folded wave at +/- volts again,
-                     * band-limited first: a folder multiplies bandwidth, and
-                     * a second one fed the first's full spectrum would fold
-                     * content far past what 8x oversampling can hold. */
-                    if (s + 1 < need) {
-                        const double nx = ys * oscale * volts;
-                        if (s + 1 >= was) {   /* the filter into a new stage: settled at nx */
-                            ff_biquad *b = &ch->inter[s];
-                            b->z1 = nx * (1.0 - b->b0);
-                            b->z2 = nx * (b->b2 - b->a2);
-                        }
-                        v = bq_run(&ch->inter[s], nx);
-                    }
-                }
-                y *= oscale * g_back;
-                /* DC: SYM puts some there by design */
-                const double dcy = y - ch->dc_x + dc_r * ch->dc_y;
-                ch->dc_x = y; ch->dc_y = dcy; y = dcy;
-                if (tone_on) {
-                    const double ty = f->tone_b * y + ch->tone_z;
-                    ch->tone_z = f->tone_b * y - f->tone_a * ty;
-                    y = ty;
-                }
-                const double wet = lo[c] + y;
-                o[c][j] = (float)((u[c][j] * (1.0 - f->s_mix) + wet * f->s_mix) * f->s_out);
-            }
-            was = need;   /* primed, both channels: once */
+            ch->h2 = b; ch->h1 = d;
+            if (pk > e) e = pk;
         }
+        if (e > f->env) { f->env = e; f->hold = f->hold_n; }
+        else if (e > 0.995f * f->env) f->hold = f->hold_n;
+        else if (f->hold > 0) f->hold--;
+        else f->env *= f->env_rel;
+        const float env = f->env > ENV_FLOOR ? f->env : ENV_FLOOR;
+        const float g_in = 1.0f + track * (1.0f / env - 1.0f);
+        f->gback[w] = 1.0f + track * (env - 1.0f);
+        const float g_out = gain * f->gback[r];
 
         for (int c = 0; c < 2; c++) {
-            float *cur = o[c];
-            for (int l = FF_OS_LOG2 - 1, n = FF_OS / 2; l >= 0; l--, n /= 2)
-                for (int q = 0; q < n; q++) cur[q] = hb_down(&f->ch[c].dn[l], &f->hb[l], &cur[2 * q]);
-            lr[2 * i + c] = cur[0];
+            ff_chan *ch = &f->ch[c];
+            const float v = hi[c] * g_in * volts + sym_v;
+            float y;
+            float u[2];
+            hb_up(&ch->up, &f->hb, v, u);
+            const float y0 = fold_adaa(f, ch, u[0]);
+            const float y1 = fold_adaa(f, ch, u[1]);
+            y = hb_down(&ch->dn, &f->hb, y0, y1);
+            y *= g_out;
+            /* DC: SYM puts some there by design */
+            const float dcy = y - ch->dc_x + dc_r * ch->dc_y;
+            ch->dc_x = y; ch->dc_y = dcy; y = dcy;
+            if (tone_on) {
+                const float ty = f->tone_b * y + ch->tone_z;
+                ch->tone_z = f->tone_b * y - f->tone_a * ty;
+                y = ty;
+            }
+            const float wet = ch->lo[r] + y;
+            lr[2 * i + c] = (ch->dry[r] * (1.0f - mix) + wet * mix) * out;
         }
     }
+    f->fresh = 0;
 }
-
-#ifdef FF_PROBE
-double fivefold_adaa_probe(const fivefold *f, ff_chan *c, int k, double x) { return fold_adaa(f->seg, c, k, x); }
-#endif

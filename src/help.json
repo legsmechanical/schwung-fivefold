@@ -50,19 +50,6 @@
      ]
     },
     {
-     "title": "Stages",
-     "lines": [
-      "1 to 3 folders in",
-      "series. Each one",
-      "folds the last one's",
-      "output again, at the",
-      "same FOLD.",
-      "",
-      "2 and 3 go well past",
-      "the original circuit."
-     ]
-    },
-    {
      "title": "Track",
      "lines": [
       "Folds by the shape of",
@@ -120,12 +107,12 @@
   {
    "title": "Level",
    "lines": [
-    "FOLD and STAGES",
-    "change the timbre,",
-    "not the level: peaks",
-    "stay where they came",
-    "in, loudness within",
-    "a few dB. Nothing",
+    "FOLD changes the",
+    "timbre, not the",
+    "level: peaks stay",
+    "where they came in,",
+    "loudness within a",
+    "few dB. Nothing",
     "limits: use Output."
    ]
   }
