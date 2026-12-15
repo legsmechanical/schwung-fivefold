@@ -1,30 +1,58 @@
 # 5Fold
 
-A west coast wavefolder for [Schwung](https://github.com/charlesvestal/schwung) on Ableton Move: one
-audio effect, one page of knobs.
+A west coast wavefolder for [Schwung](https://github.com/charlesvestal/schwung) on Ableton Move,
+modeled on the **Buchla 259**'s timbre circuit: five folding cells in parallel. Push a signal past a
+cell's threshold and its peaks fold back on themselves, one cell after another, so the harmonics
+sweep and shift as you turn it up instead of piling up the way a clipper's do.
 
-The folding law is a circuit model of the classic five-cell parallel timbre folder, from F. Esqueda,
-H. Pöntynen, V. Välimäki and J. D. Parker, ["Virtual Analog Buchla 259
-Wavefolder"](https://www.dafx17.eca.ed.ac.uk/papers/DAFx17_paper_82.pdf), DAFx-17: five op-amp
-folding cells side by side, each silent until the input passes its threshold, summed with a direct
-path. Turn FOLD up and peaks fold back on themselves, one cell after another, so the harmonics
-sweep and shift instead of simply piling up as they do in a clipper.
+One audio effect, one page of seven knobs, about half a percent of a core.
 
-## Knobs
+## Quick start
 
-| Knob | Range | |
+1. Put 5Fold on a track's FX slot.
+2. Feed it something simple: a sine or triangle synth patch, a bass, a sub. Plain waves fold best.
+3. Turn **FOLD** slowly from 0 to 100 and listen to the harmonics move.
+4. Nudge **SYM** off center to bring in even harmonics, for a hollow, buzzier sound.
+5. Too bright? Set **TONE** to about 1330 Hz, the 259's own output filter.
+
+## The knobs
+
+| Knob | Range | What it does |
 |---|---|---|
-| FOLD | 0..100 % | Drive into the folder. 0 is the edge of the first fold; 100 is the circuit's full 10 V swing, all five cells folding |
-| SYM | -100..+100 % | Offsets the wave before it folds. 0 folds both halves alike (odd harmonics only); away from 0 the halves fold apart and even harmonics come in |
-| TRACK | 0..100 % | 100 drives every input into the folder as hard as a full-scale oscillator, then gives the sound its own envelope back, so a quiet note folds exactly like a loud one. 0 folds by input level, as the circuit does |
-| TONE | 200..20000 Hz | A one-pole low-pass on the folded sound. 20000 = off, the default; 1330 Hz is the circuit's own output filter |
-| LOW | 20..1000 Hz | Nothing below it is folded: the low end passes clean, through a phase-matched crossover. 20 = off |
-| MIX | 0..100 % | Folded against dry |
-| OUT | -24..+12 dB | Output level. Nothing limits the output |
+| FOLD | 0..100 % | How hard the sound drives the folder. 0 is the edge of the first fold; 100 folds through all five cells |
+| SYM | -100..+100 % | Offsets the wave before it folds. 0 gives odd harmonics only; away from 0 the two halves fold differently and even harmonics come in |
+| TRACK | 0..100 % | 100 folds every note the same way however loud it is, then gives it back its own envelope. 0 folds by input level, like the hardware: louder means more folds |
+| TONE | 200..20000 Hz | Low-pass on the folded sound. 20000 is off (the default); 1330 Hz is the 259's filter |
+| LOW | 20..1000 Hz | Everything below this frequency skips the folder and stays clean. 20 is off |
+| MIX | 0..100 % | Dry against folded |
+| OUT | -24..+12 dB | Output level |
 
-FOLD changes the timbre, not the level: a folded wave's peaks stay at the input's and its
-loudness within a few dB (with TRACK; at TRACK 0 the level follows the input, as in the circuit).
-The correction is a table measured on the processing path itself (`tools/probe/comp_gen.c`).
+FOLD changes the timbre, not the volume: peaks stay where they came in and loudness stays within a
+few dB. Nothing limits the output, so watch OUT.
+
+## Starting points
+
+| For | Try |
+|---|---|
+| Classic west coast lead | A sine or triangle in, FOLD 40-70, SYM 0, TONE 1330 |
+| Brassy, hollow buzz | FOLD 60, SYM 30-50 |
+| Bass that folds but keeps its weight | FOLD 50-80, LOW 120-200 |
+| Folds that open with the playing | TRACK 0, then play softer and harder (or put velocity on the synth's level) |
+| Grit on drums or a full mix | TRACK 100, FOLD 20-40, MIX 30-50 |
+| Moving timbre | Automate or modulate FOLD: sweeping it is the 259's signature sound |
+
+## Tips
+
+- **Simple sources fold best.** A sine shows every fold. A sawtooth or a dense chord is already
+  full of harmonics and turns to noise quickly.
+- **TRACK 100 (the default) keeps it predictable** on samples, drums and anything with a wide
+  dynamic range. TRACK 0 is the more alive, hardware-like setting for synths.
+- **SYM at high FOLD** changes the sound more than at low FOLD: small moves go a long way.
+- **LOW keeps a mix together.** Folding a kick or a sub throws its energy upward and the bottom
+  goes away; LOW lets the low end through untouched.
+- 5Fold's help page on the Move explains each knob.
+
+## Install
 
 Requires Schwung 1.5.0. Install it from the Schwung manager's module list, or build it yourself:
 
@@ -33,7 +61,7 @@ scripts/build.sh        # Docker, gcc 12.2.0 for aarch64
 scripts/install.sh      # to move.local, the stock tree
 ```
 
-## How it is built
+## Under the hood
 
 Close to the circuit and light on the CPU, rather than a full model: Schwung runs on the Move's
 Compute Module, and a stock Move's CM4 has little to spare.
@@ -61,6 +89,10 @@ Compute Module, and a stock Move's CM4 has little to spare.
 `tests/run.sh` runs the suite (the law, harmonics, level, aliasing, TRACK, alignment, LOW, MIX, DC,
 clicks, the host contract) and, with a Schwung checkout at `SCHWUNG_SRC`, upstream's own page
 planner and the help-text fit check.
+
+The folding law is from F. Esqueda, H. Pöntynen, V. Välimäki and J. D. Parker, ["Virtual Analog
+Buchla 259 Wavefolder"](https://www.dafx17.eca.ed.ac.uk/papers/DAFx17_paper_82.pdf), DAFx-17,
+written fresh from the paper.
 
 ## License
 

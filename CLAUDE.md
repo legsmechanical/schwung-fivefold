@@ -61,8 +61,9 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
   and the chain is int16, so the table restores loudness only as far as the peak allows.
 - **TONE defaults to off** (the ask was "aggressive"); 1330 Hz, the circuit's own filter, is on the
   knob.
-- The UI and help say "west coast" and "a classic timbre circuit", not the product's name; the paper
-  is cited by its title in source and README.
+- Naming the Buchla 259 as the model is fine (Josh, 2026-12-14): README and help say so. The
+  README is a quick use guide first (quick start, knobs, starting points, tips); the DSP notes sit
+  under "Under the hood".
 
 ## Releasing
 
