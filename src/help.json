@@ -1,0 +1,132 @@
+{
+ "title": "Fivefold",
+ "children": [
+  {
+   "title": "Overview",
+   "lines": [
+    "A west coast",
+    "wavefolder: five",
+    "folding cells in",
+    "parallel, modeled on",
+    "a classic west coast",
+    "timbre circuit.",
+    "",
+    "Peaks past a cell's",
+    "threshold fold back,",
+    "so turning FOLD up",
+    "sweeps the harmonics",
+    "instead of just",
+    "clipping."
+   ]
+  },
+  {
+   "title": "Controls",
+   "children": [
+    {
+     "title": "Fold",
+     "lines": [
+      "How hard the signal",
+      "drives the folder.",
+      "",
+      "0% is the edge of the",
+      "first fold, 100% is",
+      "the circuit's full",
+      "10 V swing: five",
+      "folds deep."
+     ]
+    },
+    {
+     "title": "Symmetry",
+     "lines": [
+      "Offsets the wave",
+      "before it folds.",
+      "",
+      "0 folds both halves",
+      "alike: odd harmonics",
+      "only. Away from 0 the",
+      "halves fold apart and",
+      "even harmonics come",
+      "in."
+     ]
+    },
+    {
+     "title": "Stages",
+     "lines": [
+      "1 to 3 folders in",
+      "series. Each one",
+      "folds the last one's",
+      "output again, at the",
+      "same FOLD.",
+      "",
+      "2 and 3 go well past",
+      "the original circuit."
+     ]
+    },
+    {
+     "title": "Track",
+     "lines": [
+      "Folds by the shape of",
+      "the sound, not its",
+      "level.",
+      "",
+      "100% drives every",
+      "note into the folder",
+      "as hard as a full",
+      "scale oscillator,",
+      "then gives the sound",
+      "its own envelope back.",
+      "0% folds by input",
+      "level, as the circuit",
+      "does."
+     ]
+    },
+    {
+     "title": "Tone",
+     "lines": [
+      "A gentle low-pass on",
+      "the folded sound.",
+      "",
+      "1330 Hz is the",
+      "circuit's own filter.",
+      "20000 Hz is off."
+     ]
+    },
+    {
+     "title": "Dry Low",
+     "lines": [
+      "Nothing below it is",
+      "folded: the low end",
+      "passes clean.",
+      "",
+      "20 Hz is off: the",
+      "whole band folds."
+     ]
+    },
+    {
+     "title": "Mix",
+     "lines": [
+      "Folded against dry."
+     ]
+    },
+    {
+     "title": "Output",
+     "lines": [
+      "Output level, -24 to",
+      "+12 dB."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Level",
+   "lines": [
+    "Folding keeps the",
+    "level near full scale",
+    "from FOLD 20% or so",
+    "up. Nothing limits",
+    "it: use Output if it",
+    "clips."
+   ]
+  }
+ ]
+}
