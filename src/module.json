@@ -18,7 +18,7 @@
       { "key": "sym",    "name": "Symmetry", "short_name": "SYM",   "type": "float", "min": -100, "max": 100,   "step": 1,   "unit": "%",  "default": 0 },
       { "key": "stages", "name": "Stages",   "short_name": "STAGE", "type": "int",   "min": 1,    "max": 3,                              "default": 1 },
       { "key": "track",  "name": "Track",    "short_name": "TRACK", "type": "int",   "min": 0,    "max": 100,                "unit": "%",  "default": 100 },
-      { "key": "tone",   "name": "Tone",     "short_name": "TONE",  "type": "int",   "min": 200,  "max": 20000,              "unit": "Hz", "default": 1330 },
+      { "key": "tone",   "name": "Tone",     "short_name": "TONE",  "type": "int",   "min": 200,  "max": 20000,              "unit": "Hz", "default": 20000 },
       { "key": "low",    "name": "Dry Low",  "short_name": "LOW",   "type": "int",   "min": 20,   "max": 1000,               "unit": "Hz", "default": 20 },
       { "key": "mix",    "name": "Mix",      "short_name": "MIX",   "type": "int",   "min": 0,    "max": 100,                "unit": "%",  "default": 100 },
       { "key": "out",    "name": "Output",   "short_name": "OUT",   "type": "float", "min": -24,  "max": 12,    "step": 0.1, "unit": "dB", "default": 0, "viz": { "kind": "fader" } }
@@ -32,7 +32,7 @@
             { "key": "sym",    "name": "Symmetry", "short_name": "SYM",   "type": "float", "min": -100, "max": 100,   "step": 1,   "unit": "%",  "default": 0 },
             { "key": "stages", "name": "Stages",   "short_name": "STAGE", "type": "int",   "min": 1,    "max": 3,                              "default": 1 },
             { "key": "track",  "name": "Track",    "short_name": "TRACK", "type": "int",   "min": 0,    "max": 100,                "unit": "%",  "default": 100 },
-            { "key": "tone",   "name": "Tone",     "short_name": "TONE",  "type": "int",   "min": 200,  "max": 20000,              "unit": "Hz", "default": 1330 },
+            { "key": "tone",   "name": "Tone",     "short_name": "TONE",  "type": "int",   "min": 200,  "max": 20000,              "unit": "Hz", "default": 20000 },
             { "key": "low",    "name": "Dry Low",  "short_name": "LOW",   "type": "int",   "min": 20,   "max": 1000,               "unit": "Hz", "default": 20 },
             { "key": "mix",    "name": "Mix",      "short_name": "MIX",   "type": "int",   "min": 0,    "max": 100,                "unit": "%",  "default": 100 },
             { "key": "out",    "name": "Output",   "short_name": "OUT",   "type": "float", "min": -24,  "max": 12,    "step": 0.1, "unit": "dB", "default": 0, "viz": { "kind": "fader" } }

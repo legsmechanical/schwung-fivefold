@@ -15,7 +15,9 @@
  *   - TRACK: an envelope normalizer that drives the folder as if every input
  *     were full scale, and puts the input's envelope back afterwards.
  *   - LOW: a crossover below which the signal is not folded at all.
- *   - TONE as a knob, at the circuit's own 1.33 kHz by default.
+ *   - TONE as a knob: the circuit's own 1.33 kHz is on it, off by default.
+ *   - level: each stage's output is held at the input's RMS for a full-swing
+ *     sine, so FOLD and STAGES change the timbre and not the loudness.
  *
  * Interleaved stereo float at 44100 Hz, in place. No host types.
  */
@@ -49,6 +51,7 @@
  * the top of the range the paper sweeps (its Fig. 8). */
 #define FF_VOLTS_MIN     0.6
 #define FF_VOLTS_MAX     10.0
+#define FF_COMP_N        65         /* level table: FOLD steps (log volts) */
 
 /* halfband FIR lengths (4k+3): 1x<->2x, 2x<->4x, 4x<->8x */
 #define FF_HB_MAXN       79

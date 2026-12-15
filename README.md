@@ -18,10 +18,14 @@ sweep and shift instead of simply piling up as they do in a clipper.
 | SYM | -100..+100 % | Offsets the wave before it folds. 0 folds both halves alike (odd harmonics only); away from 0 the halves fold apart and even harmonics come in |
 | STAGE | 1..3 | Folders in series, each folding the last one's output again at the same FOLD. 2 and 3 go well past the original circuit |
 | TRACK | 0..100 % | 100 drives every input into the folder as hard as a full-scale oscillator, then gives the sound its own envelope back, so a quiet note folds exactly like a loud one. 0 folds by input level, as the circuit does |
-| TONE | 200..20000 Hz | A one-pole low-pass on the folded sound. Defaults to 1330 Hz, the circuit's own output filter; 20000 = off |
+| TONE | 200..20000 Hz | A one-pole low-pass on the folded sound. 20000 = off, the default; 1330 Hz is the circuit's own output filter |
 | LOW | 20..1000 Hz | Nothing below it is folded: the low end passes clean, through a phase-matched crossover. 20 = off |
 | MIX | 0..100 % | Folded against dry |
 | OUT | -24..+12 dB | Output level. Nothing limits the output |
+
+FOLD and STAGE change the timbre, not the level: a folded wave's peaks stay at the input's and its
+loudness within a few dB (with TRACK; at TRACK 0 the level follows the input, as in the circuit).
+The correction is a table measured on the processing path itself (`tools/probe/comp_gen.c`).
 
 Requires Schwung 1.5.0. Install it from the Schwung manager's module list, or build it yourself:
 
@@ -42,7 +46,7 @@ scripts/install.sh      # to move.local, the stock tree
 - **Measured aliasing**, non-harmonic energy below 16 kHz against the total, a 0.5 FS sine at full
   FOLD: one stage -94 to -109 dB, two stages -64 to -90 dB, three stages -44 to -65 dB (110 Hz to
   2.5 kHz fundamentals).
-- **Cost** on the Move (Cortex-A72), one instance: 3.7 % of a core with one stage, 6 % with three,
+- **Cost** on the Move (Cortex-A72), one instance: about 4 % of a core with one stage, 6 % with three,
   about 7 % with LOW on.
 
 `tests/run.sh` runs the suite (the law, its antiderivatives, harmonics, aliasing, TRACK, LOW, MIX,

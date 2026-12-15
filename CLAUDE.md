@@ -12,6 +12,8 @@ model in Esqueda, Pöntynen, Välimäki, Parker, "Virtual Analog Buchla 259 Wave
 - `tests/test_fivefold.c` — the laws measured on the output, plus the host contract.
   `tools/pages_check.mjs` runs upstream's validator and planner; `tools/check_help.mjs` measures help
   lines in pixels. Both need `SCHWUNG_SRC` (default `../schwung-current`).
+- `dsp/fivefold_comp.h` — GENERATED level table (`tools/probe/comp_gen.c`). Regenerate it when the
+  law, the band limits or the resamplers change; `test_level` fails if it no longer holds.
 - `tools/probe/` — measurement programs (alias, ADAA2 conditioning, device bench). Not shipped.
 
 ## Rules that bite
@@ -39,6 +41,11 @@ model in Esqueda, Pöntynen, Välimäki, Parker, "Virtual Analog Buchla 259 Wave
 - `-O3`, not `-Ofast`. Compiler pinned at gcc 12.2.0; `build.sh` reads the pin out of the `.so`.
 - Install to the STOCK tree only (`schwung/modules/audio_fx/fivefold`); dbx-host's `audio_fx` is a
   symlink to it.
+- **Level is held by a table, capped at the peak.** Uncorrected, the output fell 8-23 dB as FOLD
+  and STAGES rose. Matching loudness alone put a folded sine's peaks up to 7 dB over the input's,
+  and the chain is int16, so the table restores loudness only as far as the peak allows.
+- **TONE defaults to off** (the ask was "aggressive"); 1330 Hz, the circuit's own filter, is on the
+  knob. At STAGE 3 it takes 12 dB off.
 - The UI and help say "west coast" and "a classic timbre circuit", not the product's name; the paper
   is cited by its title in source and README.
 

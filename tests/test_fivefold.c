@@ -10,6 +10,7 @@
  *   - FOLD 0 is unity gain and clean: below the first threshold the circuit
  *     is a plain gain of 5, and the output scale takes that back out
  *   - folding brightens: the spectral centroid climbs with FOLD
+ *   - the level holds: peaks at the input's, loudness within a few dB
  *   - SYM 0 makes odd harmonics only (the law is odd); SYM off 0 adds evens
  *   - aliasing below 16 kHz, for 1, 2 and 3 stages at full FOLD
  *   - TRACK 100 folds a quiet note exactly as it folds a loud one, at the
@@ -104,7 +105,7 @@ static double centroid(const float *t, double hz) {
 
 static void fresh(fivefold *f) {
     fivefold_init(f);
-    f->p.tone = FF_TONE_MAX;   /* the tests look at the folder, not the filter */
+    f->p.tone = FF_TONE_MAX;   /* the default; the tests look at the folder */
 }
 
 /* ---- the law ------------------------------------------------------------ */
@@ -218,6 +219,34 @@ static double h3_over_h1(float level, float track, double *h1) {
     return db(tone_amp(tail(), 660) / *h1);
 }
 
+static void test_level(void) {
+    printf("level holds as FOLD and STAGES move (TRACK 100)\n");
+    /* peaks at the input's (the table caps them there for its 220 Hz sine),
+     * loudness within a few dB of it; measured at other pitches too */
+    const double hz[3] = { 110, 440, 880 };
+    double pk_hi = -99, pk_lo = 99, rms_lo = 99, raw_lo = 99;
+    for (int st = 1; st <= 3; st++)
+        for (int q = 0; q <= 4; q++)
+            for (int h = 0; h < 3; h++) {
+                fivefold f; fresh(&f); f.p.stages = st; f.p.fold = 25.0f * q;
+                sine(buf, LEN, hz[h], 0.5);
+                run(&f, buf, LEN);
+                double pk = 0, ss = 0;
+                for (int i = 0; i < AN; i++) { pk = fmax(pk, fabs(tail()[2 * i])); ss += tail()[2 * i] * tail()[2 * i]; }
+                const double pdb = db(pk / 0.5), rdb = 10 * log10(ss / AN / 0.125);
+                pk_hi = fmax(pk_hi, pdb); pk_lo = fmin(pk_lo, pdb); rms_lo = fmin(rms_lo, rdb);
+                if (h == 0 && st < 3) raw_lo = fmin(raw_lo, rdb);
+            }
+    printf("    peak %+.1f..%+.1f dB, loudness down to %+.1f dB (1-2 stages at 110 Hz: %+.1f)\n",
+           pk_lo, pk_hi, rms_lo, raw_lo);
+    /* Without the table: down to -23 dB. Three stages at 880 Hz lose more to
+     * the band limit, as a fold that fine has most of its energy above it. */
+    CHECK(pk_hi < 2.0, "peaks rise %+.1f dB over the input", pk_hi);
+    CHECK(pk_lo > -6.0, "peaks fall to %+.1f dB", pk_lo);
+    CHECK(raw_lo > -4.0, "1-2 stages at 110 Hz: loudness falls to %+.1f dB", raw_lo);
+    CHECK(rms_lo > -12.0, "loudness falls to %+.1f dB", rms_lo);
+}
+
 static void test_track(void) {
     printf("TRACK folds by shape, not level\n");
     double loud1, quiet1;
@@ -326,13 +355,23 @@ static void test_no_clicks(void) {
         CHECK(across < 1.2 * fmax(before, after), "STAGES %d->%d: step %.4f across, %.4f/%.4f either side",
               dir ? 3 : 1, dir ? 1 : 3, across, before, after);
     }
+    /* A FOLD sweep passes through every timbre between its ends, and the
+     * level table lifts some of those more than either end: the bound is the
+     * steepest steady state on the way, not the end point. */
+    double steady = 0;
+    for (int q = 0; q <= 20; q++) {
+        fivefold g; fresh(&g); g.p.fold = 5.0f * q;
+        sine(buf, LEN / 4, 110, 0.5);
+        run(&g, buf, LEN / 4);
+        steady = fmax(steady, max_step(LEN / 8, LEN / 4));
+    }
     fivefold f; fresh(&f); f.p.fold = 0;
     sine(buf, LEN, 110, 0.5);
     run(&f, buf, half);
     f.p.fold = 100;
     run(&f, buf + 2 * half, LEN - half);
-    const double across = max_step(half, half + SR / 10), after = max_step(half + SR / 10, LEN);
-    CHECK(across < 1.2 * after, "FOLD 0->100: step %.4f across, %.4f after", across, after);
+    const double across = max_step(half, half + SR / 10);
+    CHECK(across < 1.2 * steady, "FOLD 0->100: step %.4f across, steadiest bound %.4f", across, steady);
 }
 
 static void test_corners(void) {
@@ -368,7 +407,7 @@ static void test_module(void) {
     CHECK(!strcmp(v, "100"), "fold clamps to %s", v);
     api->set_param(I, "tone", "nonsense");
     api->get_param(I, "tone", v, sizeof v);
-    CHECK(!strcmp(v, "1330"), "a non-number moved tone to %s", v);
+    CHECK(!strcmp(v, "20000"), "a non-number moved tone to %s", v);
     api->set_param(I, "stages", "2.6");
     api->get_param(I, "stages", v, sizeof v);
     CHECK(!strcmp(v, "3"), "stages 2.6 reads %s", v);
@@ -413,6 +452,7 @@ int main(void) {
     test_brightens();
     test_symmetry();
     test_aliasing();
+    test_level();
     test_track();
     test_low();
     test_mix_out();

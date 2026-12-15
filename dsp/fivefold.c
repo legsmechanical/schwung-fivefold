@@ -268,6 +268,25 @@ static void fold_prime(ff_chan *c, int k, double x) {
     c->D12[k] = fivefold_law_integral(x);   /* F2[x, x] = F1(x) */
 }
 
+/* The folder's loudness swings by 10 dB and more as FOLD and STAGES move
+ * (a fold spreads the energy into harmonics, much of it, at three stages,
+ * above the audio band). With TRACK the folder always sees a full-swing wave
+ * at the FOLD voltage, so that loudness is a function of FOLD and the stage.
+ * fivefold_comp.h holds the gain that restores it, capped so a folded sine
+ * never peaks above the input (folds are spiky: matching loudness alone put
+ * peaks up to 7 dB over, and the chain is int16). Measured on THIS processing
+ * path (a full-swing 220 Hz sine, TRACK 0, TONE and LOW off, so the band
+ * limits count) by
+ * tools/probe/comp_gen.c. Regenerate it when the law, the band limits or the
+ * resamplers change; test_level checks it still holds. */
+#ifdef FF_COMP_GEN
+static const float kComp[FF_STAGES_MAX][FF_COMP_N] = { { 0 } };
+#define COMP(s, q) 1.0
+#else
+#include "fivefold_comp.h"
+#define COMP(s, q) kComp[s][q]
+#endif
+
 /* 1x<->2x carries the audio band's edge and needs the taps; each later
  * stage has a wider transition and needs fewer. */
 static const int kHbN[3] = { 79, 23, 11 };
@@ -279,7 +298,7 @@ void fivefold_init(fivefold *f) {
     f->p.sym = 0.0f;
     f->p.stages = 1;
     f->p.track = 100.0f;
-    f->p.tone = FF_TONE_259;
+    f->p.tone = FF_TONE_MAX;
     f->p.low = FF_LOW_MIN;
     f->p.mix = 100.0f;
     f->p.out = 0.0f;
@@ -388,6 +407,16 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
          * few volts) lands near full scale */
         const double oscale = 1.0 / (K_DIRECT * (volts < 1.0 ? volts : 1.0));
         const double sym_v = f->s_sym * volts;
+        double comp[FF_STAGES_MAX];
+        {
+            double pos = log(volts / FF_VOLTS_MIN) / log(FF_VOLTS_MAX / FF_VOLTS_MIN) * (FF_COMP_N - 1);
+            pos = pos < 0.0 ? 0.0 : (pos > FF_COMP_N - 1 ? FF_COMP_N - 1 : pos);
+            int q = (int)pos;
+            if (q > FF_COMP_N - 2) q = FF_COMP_N - 2;
+            const double fr = pos - q;
+            for (int s = 0; s < FF_STAGES_MAX; s++)
+                comp[s] = COMP(s, q) + (COMP(s, q + 1) - COMP(s, q)) * fr;
+        }
 
         float o[2][FF_OS];
         for (int j = 0; j < FF_OS; j++) {
@@ -419,7 +448,7 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
                 for (int s = 0; s < need; s++) {
                     if (s >= was) fold_prime(ch, s, v);
                     const double ys = fold_adaa(f->seg, ch, s, v);
-                    y += f->stage_w[s] * ys;
+                    y += f->stage_w[s] * comp[s] * ys;
                     /* The next folder sees the folded wave at +/- volts again,
                      * band-limited first: a folder multiplies bandwidth, and
                      * a second one fed the first's full spectrum would fold

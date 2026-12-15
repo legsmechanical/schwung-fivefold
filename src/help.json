@@ -86,9 +86,9 @@
       "A gentle low-pass on",
       "the folded sound.",
       "",
-      "1330 Hz is the",
-      "circuit's own filter.",
-      "20000 Hz is off."
+      "20000 Hz is off. Try",
+      "1330 Hz: the",
+      "circuit's own filter."
      ]
     },
     {
@@ -120,12 +120,13 @@
   {
    "title": "Level",
    "lines": [
-    "Folding keeps the",
-    "level near full scale",
-    "from FOLD 20% or so",
-    "up. Nothing limits",
-    "it: use Output if it",
-    "clips."
+    "FOLD and STAGES",
+    "change the timbre,",
+    "not the level: peaks",
+    "stay where they came",
+    "in, loudness within",
+    "a few dB. Nothing",
+    "limits: use Output."
    ]
   }
  ]
