@@ -269,11 +269,11 @@ static void test_alignment(void) {
     printf("    MIX 50, 5 kHz: %.4f\n", g);
     CHECK(g > 0.97, "dry + wet at 5 kHz: %.4f (out of time?)", g);
     /* LOW: the bands are an LR4 pair, so in time they sum to an all-pass */
-    fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.low = 400;
+    fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.low = fivefold_low_pct(400);
     double worst = 0;
     const double hz[3] = { 200, 400, 800 };
     for (int k = 0; k < 3; k++) {
-        fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.low = 400;
+        fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.low = fivefold_low_pct(400);
         sine(buf, LEN, hz[k], 0.1);
         run(&f, buf, LEN);
         worst = fmax(worst, fabs(db(tone_amp(tail(), hz[k]) / 0.1)));
@@ -282,9 +282,43 @@ static void test_alignment(void) {
     CHECK(worst < 0.2, "LOW's bands do not sum flat: %.3f dB", worst);
 }
 
+/* TONE and LOW sweep by ratio: the host steps a knob evenly (0.5 % a
+ * detent), so every detent must be the same musical interval. Off is the end
+ * of the knob, and leaving it is seamless. */
+static void test_tapers(void) {
+    printf("TONE and LOW sweep evenly in pitch\n");
+    CHECK(fabs(fivefold_tone_hz(0) - 200) < 0.01 && fabs(fivefold_tone_hz(100) - 20000) < 1,
+          "TONE ends: %g..%g Hz", fivefold_tone_hz(0), fivefold_tone_hz(100));
+    CHECK(fabs(fivefold_low_hz(0) - 20) < 0.01 && fabs(fivefold_low_hz(100) - 1000) < 0.1,
+          "LOW ends: %g..%g Hz", fivefold_low_hz(0), fivefold_low_hz(100));
+    double rmin = 1e9, rmax = 0, worst = 0;
+    for (float p = 0; p < 100; p += 0.5f) {
+        const double r = fivefold_tone_hz(p + 0.5f) / fivefold_tone_hz(p);
+        rmin = fmin(rmin, r); rmax = fmax(rmax, r);
+        worst = fmax(worst, fabs(fivefold_tone_pct(fivefold_tone_hz(p)) - p));
+        worst = fmax(worst, fabs(fivefold_low_pct(fivefold_low_hz(p)) - p));
+    }
+    CHECK(rmax / rmin < 1.0001, "TONE's detents are not one interval: %g..%g", rmin, rmax);
+    CHECK(worst < 1e-3, "%% <-> Hz does not round trip: %g", worst);
+    printf("    a detent: TONE %.2f semitones, LOW %.2f\n", 12 * log2(rmin),
+           12 * log2(fivefold_low_hz(50.5f) / fivefold_low_hz(50)));
+    /* the first detent off LOW's "off" crosses over at ~20 Hz: nothing moves */
+    fivefold f; fresh(&f); f.p.fold = 80;
+    sine(buf, LEN, 110, 0.5);
+    run(&f, buf, LEN / 2);
+    f.p.low = 0.5f;
+    run(&f, buf + LEN, LEN / 2);
+    const double a = tone_amp(tail(), 330);
+    fresh(&f); f.p.fold = 80;
+    sine(buf, LEN, 110, 0.5);
+    run(&f, buf, LEN);
+    CHECK(fabs(db(a / tone_amp(tail(), 330))) < 0.2, "LOW off -> 0.5 %%: 3rd harmonic moved %.2f dB",
+          db(a / tone_amp(tail(), 330)));
+}
+
 static void test_low(void) {
     printf("LOW passes the low band clean\n");
-    fivefold f; fresh(&f); f.p.fold = 100; f.p.low = 300;
+    fivefold f; fresh(&f); f.p.fold = 100; f.p.low = fivefold_low_pct(300);
     for (int i = 0; i < LEN; i++)
         buf[2 * i] = buf[2 * i + 1] = (float)(0.3 * sin(2 * PI * 60 * i / SR) + 0.3 * sin(2 * PI * 3000 * i / SR));
     run(&f, buf, LEN);
@@ -419,11 +453,11 @@ static void test_module(void) {
     CHECK(!strcmp(v, "100"), "fold clamps to %s", v);
     api->set_param(I, "tone", "nonsense");
     api->get_param(I, "tone", v, sizeof v);
-    CHECK(!strcmp(v, "20000"), "a non-number moved tone to %s", v);
+    CHECK(!strcmp(v, "100"), "a non-number moved tone to %s", v);
     CHECK(api->get_param(I, "nope", v, sizeof v) < 0, "an unknown key answered");
     CHECK(api->get_param(I, "stages", v, sizeof v) < 0, "a removed key answered");
     api->set_param(I, "sym", "-33");
-    api->set_param(I, "low", "250");
+    api->set_param(I, "low", "50");
     api->set_param(I, "out", "-3.5");
     char st[512];
     CHECK(api->get_param(I, "state", st, sizeof st) > 0, "state");
@@ -434,7 +468,7 @@ static void test_module(void) {
     CHECK(!strcmp(st, st2), "state round trip:\n    %s\n    %s", st, st2);
     printf("    state: %s\n", st);
     /* an old state blob with the removed knob still loads the rest */
-    api->set_param(J, "state", "fold=70;sym=0;stages=3;track=100;tone=20000;low=20;mix=100;out=0");
+    api->set_param(J, "state", "fold=70;sym=0;stages=3;track=100;tone=100;low=0;mix=100;out=0");
     api->get_param(J, "fold", v, sizeof v);
     CHECK(!strcmp(v, "70"), "a state with stages=3 set fold to %s", v);
     int16_t blk[2 * 128];
@@ -446,7 +480,7 @@ static void test_module(void) {
 
 static void bench(void) {
     fivefold f; fivefold_init(&f);
-    f.p.low = 150; f.p.tone = 1330;
+    f.p.low = fivefold_low_pct(150); f.p.tone = fivefold_tone_pct(FF_TONE_259);
     sine(buf, LEN, 110, 0.5);
     const clock_t c0 = clock();
     for (int r = 0; r < 5; r++) run(&f, buf, LEN);
@@ -464,6 +498,7 @@ int main(void) {
     test_aliasing();
     test_track();
     test_alignment();
+    test_tapers();
     test_low();
     test_mix_out();
     test_quiet_on_offset();

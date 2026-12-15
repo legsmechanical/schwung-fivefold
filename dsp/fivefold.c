@@ -37,6 +37,19 @@ double fivefold_law(double v) {
     return y;
 }
 
+float fivefold_tone_hz(float pct) {
+    return FF_TONE_HZ_LO * powf(FF_TONE_HZ_HI / FF_TONE_HZ_LO, pct * 0.01f);
+}
+float fivefold_low_hz(float pct) {
+    return FF_LOW_HZ_LO * powf(FF_LOW_HZ_HI / FF_LOW_HZ_LO, pct * 0.01f);
+}
+float fivefold_tone_pct(float hz) {
+    return 100.0f * logf(hz / FF_TONE_HZ_LO) / logf(FF_TONE_HZ_HI / FF_TONE_HZ_LO);
+}
+float fivefold_low_pct(float hz) {
+    return 100.0f * logf(hz / FF_LOW_HZ_LO) / logf(FF_LOW_HZ_HI / FF_LOW_HZ_LO);
+}
+
 float fivefold_volts(float fold) {
     float p = fold / 100.0f;
     p = p < 0.0f ? 0.0f : (p > 1.0f ? 1.0f : p);
@@ -311,19 +324,21 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
 
     f->s_tone += (p->tone - f->s_tone) * kb;
     f->s_low += (p->low - f->s_low) * kb;
-    const int tone_on = f->s_tone < FF_TONE_MAX - 1.0f;
+    /* Smoothed as knob positions, so a sweep glides evenly in pitch too */
+    const int tone_on = f->s_tone < FF_TONE_MAX - 0.01f;
     if (tone_on) {
         /* eq. 21, prewarped so a high TONE lands where it says */
-        const double wcT = 2.0 * tan(M_PI * f->s_tone / FF_SR);
+        const double wcT = 2.0 * tan(M_PI * fivefold_tone_hz(f->s_tone) / FF_SR);
         f->tone_b = (float)(wcT / (2.0 + wcT));
         f->tone_a = (float)((wcT - 2.0) / (wcT + 2.0));
     }
-    const int low_on = f->s_low > FF_LOW_MIN + 0.5f;
-    if (low_on && fabsf(f->s_low - f->low_designed) > 1e-3f) {
+    const int low_on = f->s_low > FF_LOW_MIN + 0.01f;
+    if (low_on && fabsf(f->s_low - f->low_designed) > 1e-4f) {
+        const float hz = fivefold_low_hz(f->s_low);
         for (int c = 0; c < 2; c++)
             for (int s = 0; s < 2; s++) {
-                bq_set(&f->ch[c].lp[s], f->s_low, 0);
-                bq_set(&f->ch[c].hp[s], f->s_low, 1);
+                bq_set(&f->ch[c].lp[s], hz, 0);
+                bq_set(&f->ch[c].hp[s], hz, 1);
             }
         f->low_designed = f->s_low;
     }

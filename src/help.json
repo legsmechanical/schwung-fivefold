@@ -72,9 +72,12 @@
       "A gentle low-pass on",
       "the folded sound.",
       "",
-      "20000 Hz is off. Try",
-      "1330 Hz: the",
-      "circuit's own filter."
+      "100% is open. 41% is",
+      "1.3 kHz, the 259's",
+      "own filter; 50% is",
+      "2 kHz, 0% is 200 Hz.",
+      "Each step is the same",
+      "interval in pitch."
      ]
     },
     {
@@ -84,8 +87,11 @@
       "folded: the low end",
       "passes clean.",
       "",
-      "20 Hz is off: the",
-      "whole band folds."
+      "0% is off. 41% is",
+      "100 Hz, 59% 200 Hz,",
+      "100% 1 kHz.",
+      "Each step is the same",
+      "interval in pitch."
      ]
     },
     {

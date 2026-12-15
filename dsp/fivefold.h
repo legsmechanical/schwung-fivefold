@@ -31,11 +31,20 @@
 #define FF_FOLD_MIN      0.0f      /* % */
 #define FF_FOLD_MAX      100.0f
 #define FF_SYM_MAX       100.0f    /* +/- % */
-#define FF_TONE_MIN      200.0f    /* Hz */
-#define FF_TONE_MAX      20000.0f  /* = off */
-#define FF_TONE_259      1330.0f   /* the circuit's own: 1/(2 pi RF2 C), eq. 20 */
-#define FF_LOW_MIN       20.0f     /* Hz, = off */
-#define FF_LOW_MAX       1000.0f
+/* TONE and LOW are knob positions, 0..100 %, mapped to Hz exponentially: the
+ * host steps a knob evenly, and an ear hears frequency by ratio, so every
+ * detent moves the same musical interval (about a third of a semitone of
+ * TONE, a fifth of LOW's). In Hz a detent was 100 Hz of TONE: 75 % of the
+ * knob sat above 5 kHz, where a one-pole does almost nothing. */
+#define FF_TONE_MIN      0.0f      /* % -> 200 Hz */
+#define FF_TONE_MAX      100.0f    /* % = open: the filter is out */
+#define FF_TONE_HZ_LO    200.0f
+#define FF_TONE_HZ_HI    20000.0f
+#define FF_TONE_259      1330.0f   /* Hz, the circuit's own: 1/(2 pi RF2 C), eq. 20 */
+#define FF_LOW_MIN       0.0f      /* % = off */
+#define FF_LOW_MAX       100.0f    /* % -> 1000 Hz */
+#define FF_LOW_HZ_LO     20.0f
+#define FF_LOW_HZ_HI     1000.0f
 #define FF_OUT_MIN       -24.0f    /* dB */
 #define FF_OUT_MAX       12.0f
 
@@ -55,8 +64,8 @@ typedef struct {
     float fold;     /* %, 0..100 */
     float sym;      /* %, -100..100 */
     float track;    /* %, 0..100 */
-    float tone;     /* Hz; FF_TONE_MAX = off */
-    float low;      /* Hz; FF_LOW_MIN = off */
+    float tone;     /* knob %; FF_TONE_MAX = open */
+    float low;      /* knob %; FF_LOW_MIN = off */
     float mix;      /* %, 0..100 */
     float out;      /* dB */
 } fivefold_params;
@@ -107,6 +116,11 @@ void fivefold_process(fivefold *f, float *lr, int frames);
 
 /* exposed for the tests */
 double fivefold_law(double v);              /* V'out for Vin, eqs. 13-18 */
-float fivefold_volts(float fold);           /* FOLD % -> circuit volts */
+float fivefold_volts(float fold);
+/* TONE and LOW: knob % <-> Hz */
+float fivefold_tone_hz(float pct);
+float fivefold_low_hz(float pct);
+float fivefold_tone_pct(float hz);
+float fivefold_low_pct(float hz);           /* FOLD % -> circuit volts */
 
 #endif

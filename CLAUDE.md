@@ -29,6 +29,11 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
   it understate a stock Move's cost about 2x; earlier notes saying "A72" were wrong.
 - **2x ADAA2 beats 4x ADAA1** on both counts: as clean or cleaner, at half the cost. ADAA2 on one
   linear piece is the law at the mean of three samples, so it costs no more than ADAA1 there.
+- **TONE and LOW are knob % mapped to Hz exponentially** (Josh: "i want continuous params …
+  scale in a useful musical way"; lists were refused). Neither host has a knob taper: a knob steps
+  0.5 % of its range a detent, so a param declared in Hz steps evenly in Hz (100 Hz of TONE a
+  detent). The cost is a % readout, not Hz; help and README give landmarks (TONE 41 % = 1.3 kHz,
+  LOW 41 % = 100 Hz).
 - **TRACK must not move on a steady tone.** A 1 ms attack follower sagged between peaks and read
   them where the samples landed; the folder turned the wobble into sidebands 20 dB over the
   aliasing at 1 kHz. Instant attack, parabolic peak, 50 ms hold. `test_track` compares TRACK 100

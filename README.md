@@ -13,7 +13,7 @@ One audio effect, one page of seven knobs, about half a percent of a core.
 2. Feed it something simple: a sine or triangle synth patch, a bass, a sub. Plain waves fold best.
 3. Turn **FOLD** slowly from 0 to 100 and listen to the harmonics move.
 4. Nudge **SYM** off center to bring in even harmonics, for a hollow, buzzier sound.
-5. Too bright? Set **TONE** to about 1330 Hz, the 259's own output filter.
+5. Too bright? Turn **TONE** down to about 41%: 1.3 kHz, the 259's own output filter.
 
 ## The knobs
 
@@ -22,10 +22,13 @@ One audio effect, one page of seven knobs, about half a percent of a core.
 | FOLD | 0..100 % | How hard the sound drives the folder. 0 is the edge of the first fold; 100 folds through all five cells |
 | SYM | -100..+100 % | Offsets the wave before it folds. 0 gives odd harmonics only; away from 0 the two halves fold differently and even harmonics come in |
 | TRACK | 0..100 % | 100 folds every note the same way however loud it is, then gives it back its own envelope. 0 folds by input level, like the hardware: louder means more folds |
-| TONE | 200..20000 Hz | Low-pass on the folded sound. 20000 is off (the default); 1330 Hz is the 259's filter |
-| LOW | 20..1000 Hz | Everything below this frequency skips the folder and stays clean. 20 is off |
+| TONE | 0..100 % | Low-pass on the folded sound. 100 % is open (the default); 41 % is 1.3 kHz, the 259's filter; 50 % is 2 kHz; 0 % is 200 Hz |
+| LOW | 0..100 % | Everything below this frequency skips the folder and stays clean. 0 % is off; 41 % is 100 Hz, 59 % is 200 Hz, 100 % is 1 kHz |
 | MIX | 0..100 % | Dry against folded |
 | OUT | -24..+12 dB | Output level |
+
+TONE and LOW are frequency knobs that sweep by pitch rather than by Hz: each detent is the same
+musical interval (about a third of a semitone), so the whole knob is useful.
 
 FOLD changes the timbre, not the volume: peaks stay where they came in and loudness stays within a
 few dB. Nothing limits the output, so watch OUT.
@@ -34,9 +37,9 @@ few dB. Nothing limits the output, so watch OUT.
 
 | For | Try |
 |---|---|
-| Classic west coast lead | A sine or triangle in, FOLD 40-70, SYM 0, TONE 1330 |
+| Classic west coast lead | A sine or triangle in, FOLD 40-70, SYM 0, TONE 41 % |
 | Brassy, hollow buzz | FOLD 60, SYM 30-50 |
-| Bass that folds but keeps its weight | FOLD 50-80, LOW 120-200 |
+| Bass that folds but keeps its weight | FOLD 50-80, LOW 45-60 % |
 | Folds that open with the playing | TRACK 0, then play softer and harder (or put velocity on the synth's level) |
 | Grit on drums or a full mix | TRACK 100, FOLD 20-40, MIX 30-50 |
 | Moving timbre | Automate or modulate FOLD: sweeping it is the 259's signature sound |
@@ -81,6 +84,8 @@ Compute Module, and a stock Move's CM4 has little to spare.
 - **TRACK** holds each peak for 50 ms, read through a parabola on the samples around it. A follower
   that sags between peaks, or reads them where the samples happen to land, wobbles the drive, and
   the folder turns that into sidebands.
+- **TONE and LOW** are knob positions mapped to Hz exponentially, and smoothed as positions, so a
+  sweep glides evenly in pitch.
 - **Everything else** (LOW's crossover, TRACK, TONE, DC, level) runs at 44.1 kHz; the dry and low
   bands are delayed to meet the folded path exactly (23 frames, 0.5 ms).
 - **Cost**, one instance, measured on a CM5 Move: 0.5 % of a core, 0.7 % with LOW and TONE on. A
