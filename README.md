@@ -1,4 +1,4 @@
-# Fivefold
+# 5Fold
 
 A west coast wavefolder for [Schwung](https://github.com/charlesvestal/schwung) on Ableton Move: one
 audio effect, one page of knobs.

@@ -18,7 +18,7 @@
  *
  * The glyph widths come from the HOST's scripts/generate_font.py, which
  * schwung_host.c names as the single source of truth for the atlas. Point
- * SCHWUNG_SRC at a checkout of the host Fivefold targets; without one this check
+ * SCHWUNG_SRC at a checkout of the host 5Fold targets; without one this check
  * SKIPS rather than guessing, because a made-up width table is worse than no
  * check at all.
  *

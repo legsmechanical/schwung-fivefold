@@ -1,8 +1,11 @@
-# Fivefold — a west coast wavefolder (audio_fx)
+# 5Fold — a west coast wavefolder (audio_fx)
 
 Built 2026-12-14 from Josh's ask: *"a buchla-style aggressive wave folder"*. The law is the circuit
 model in Esqueda, Pöntynen, Välimäki, Parker, "Virtual Analog Buchla 259 Wavefolder", DAFx-17
 (eqs. 13-21), written fresh from the paper. Stereoid is the template for everything around the DSP.
+
+Renamed Fivefold → **5Fold** (Josh, 2026-12-14) as a display name only: the id, the `.so`, the
+install folder and the repo stay `fivefold`, so saved projects keep finding it.
 
 ## Shape
 

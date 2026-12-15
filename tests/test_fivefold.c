@@ -3,7 +3,7 @@
 #define _GNU_SOURCE
 
 /*
- * Fivefold's laws, measured on its output.
+ * 5Fold's laws, measured on its output.
  *   - the static law IS the paper's eqs. 13-18 (spot values, odd symmetry,
  *     continuity at every threshold)
  *   - FOLD 0 is unity gain and clean: below the first threshold the circuit

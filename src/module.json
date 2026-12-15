@@ -1,6 +1,6 @@
 {
   "id": "fivefold",
-  "name": "Fivefold",
+  "name": "5Fold",
   "abbrev": "FOLD",
   "version": "0.1.0",
   "author": "legsmechanical",
@@ -25,7 +25,7 @@
     "ui_hierarchy": {
       "levels": {
         "root": {
-          "name": "Fivefold",
+          "name": "5Fold",
           "params": [
             { "key": "fold",   "name": "Fold",     "short_name": "FOLD",  "type": "float", "min": 0,    "max": 100,   "step": 0.5, "unit": "%",  "default": 50 },
             { "key": "sym",    "name": "Symmetry", "short_name": "SYM",   "type": "float", "min": -100, "max": 100,   "step": 1,   "unit": "%",  "default": 0 },
