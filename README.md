@@ -92,7 +92,7 @@ Compute Module, and a stock Move's CM4 has little to spare.
   sweep glides evenly in pitch.
 - **Everything else** (LOW's crossover, TONE, DC, level) runs at 44.1 kHz; the dry and low
   bands are delayed to meet the folded path exactly (23 frames, 0.5 ms).
-- **Cost**, one instance, measured on a CM5 Move: 0.5 % of a core, 0.7 % with LOW and TONE on. A
+- **Cost**, one instance, measured on a CM5 Move: 0.6 % of a core, 0.75 % with LOW and TONE on. A
   CM4 is roughly 2x slower (an estimate; not measured).
 
 `tests/run.sh` runs the suite (the law, harmonics, level, aliasing, dynamics, INPUT, hiss, alignment, LOW, MIX, DC,

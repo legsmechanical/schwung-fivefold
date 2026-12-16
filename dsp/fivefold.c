@@ -345,7 +345,11 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     const float lv0 = logf(v0), dlv = (logf(v1) - lv0) * inv;
     const float li0 = f->s_login, li1 = li0 + (t_login - li0) * kb;
     f->s_login = li1;
+    /* INPUT's gain, in log for the drive and linear for the signal, ramped
+     * per block: no transcendental per sample for a knob */
     const float dli = (li1 - li0) * inv;
+    const float gi0 = expf(li0 + LOG_NOM), dgi = (expf(li1 + LOG_NOM) - gi0) * inv;
+    float g_in = gi0;
     float volts = v0, sym_v = sy0 * sym_span(v0), mix = mx0, out = ou0, log_v = lv0, log_in = li0;
 
     f->s_tone += (p->tone - f->s_tone) * kb;
@@ -373,7 +377,7 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     const int M = FF_DLY - 1;
 
     for (int i = 0; i < frames; i++) {
-        volts += dv; sym_v += dsy; mix += dmx; out += dou; log_v += dlv; log_in += dli;
+        volts += dv; sym_v += dsy; mix += dmx; out += dou; log_v += dlv; log_in += dli; g_in += dgi;
         const int w = f->dpos, r = (f->dpos - lat) & M;
         f->dpos = (f->dpos + 1) & M;
 
@@ -445,9 +449,8 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
          * the table gave anything too quiet to fold the whole makeup: a
          * synth's chorus hiss came out up to 20 dB louder (2026-12-16). */
         const float env = f->env > ENV_MIN ? f->env : ENV_MIN;
-        const float log_g = log_in + LOG_NOM;
-        const float log_drive = log_v + log_g + logf(env);   /* volts the folder swings to */
-        const float g_in = expf(log_g);
+        if (env != f->log_env_at) { f->log_env_at = env; f->log_env = logf(env); }
+        const float log_drive = log_v + log_in + LOG_NOM + f->log_env;   /* volts the folder swings to */
         const float comp = level_comp(log_drive);
         f->gback[w] = log_drive < 0.0f ? comp / (K_DIRECT * volts * g_in)   /* linear: undo 5 V/V */
                                        : comp * env / K_DIRECT;

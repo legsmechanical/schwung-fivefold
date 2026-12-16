@@ -116,6 +116,7 @@ typedef struct {
     int dpos, latency;        /* base-rate frames through the resamplers */
     float s_volts, s_sym, s_mix, s_out, s_tone, s_low, s_login;
     float env, env_rel;       /* the input's peak follower */
+    float log_env_at, log_env; /* logf(env), cached: env holds still most of the time */
     int hold, hold_n;
     float bk_cur, bk_prev;    /* peaks in this 25 ms bucket and the last */
     int bk_i, bk_n;
