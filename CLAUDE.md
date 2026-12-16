@@ -39,6 +39,16 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
   aliasing at 1 kHz. Instant attack, parabolic peak, 50 ms hold. `test_track` compares TRACK 100
   against TRACK 0 at the same drive.
 
+- **Quiet input must leave at its own level** (Josh, 2026-12-16: a Juno's chorus hiss "gets amped
+  way up when 5fold is on the track"). Three causes, all fixed; `test_hiss` guards them:
+  the level table was taken at FOLD's volts as if every input were full scale, so anything too
+  quiet to fold got the whole makeup (+20 dB at FOLD 100, TRACK 0): it is now taken at the drive
+  the folder actually sees (`log_drive`). TRACK's lift and gain back were blended linearly, which
+  do not cancel between 0 and 100 (+40-50 dB of hiss at TRACK 50): now in dB. TRACK lifted
+  anything down to -60 dBFS into full folds, and its envelope sat on a stopped note for ~0.4 s,
+  driving the hiss under it at the note's level: the floor is -30 dBFS, and when every peak of the
+  last 25-50 ms is 6 dB under the envelope it falls in 5 ms (half a period of 20 Hz always holds
+  a peak, so steady and decaying tones never trip it: verified bit-identical to before, 20-110 Hz).
 - **ADAA2 must never subtract antiderivatives.** The textbook form `2 (D01 - D12) / (x0 - x2)` with
   `D = (F2(a) - F2(b)) / (a - b)` is ill-conditioned: F2 is ~800 at 10 V, and a 1e-4 V wobble on a
   10 V offset came out 100 V wrong. It hid from every alias test because TRACK keeps steps large;

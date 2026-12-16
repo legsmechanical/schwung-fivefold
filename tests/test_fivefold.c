@@ -346,6 +346,44 @@ static void test_mix_out(void) {
     CHECK(fabs(db(tone_amp(tail(), 1000) / 0.1) - 6) < 0.15, "OUT +6: %.3f dB", db(tone_amp(tail(), 1000) / 0.1));
 }
 
+/* A synth's own low noise (a chorus's hiss) must leave at the level it came
+ * in. The level table restored a full-scale wave's loudness to everything,
+ * so hiss too quiet to fold got the whole makeup (+20 dB at FOLD 100,
+ * TRACK 0); TRACK's lift and gain back were blended linearly, which at
+ * TRACK 50 left the hiss 18 dB up; and TRACK lifted anything down to
+ * -60 dBFS into full folds. Here: a note, then -55 dBFS dark hiss. */
+static void test_hiss(void) {
+    printf("a synth's hiss leaves at its own level\n");
+    static float in[2 * LEN];
+    unsigned seed = 1;
+    double lp = 0;
+    const double c = exp(-2 * M_PI * 2000 / SR);
+    for (int i = 0; i < LEN; i++) {
+        seed = seed * 1664525u + 1013904223u;
+        lp = c * lp + (1 - c) * ((seed >> 8) / 8388608.0 - 1.0);
+        float x = (float)(lp * 0.0079);
+        if (i < SR / 4) x += 0.35f * sinf(2 * M_PI * 220 * i / SR);
+        in[2 * i] = in[2 * i + 1] = x;
+    }
+    double ss_in = 0;
+    for (int i = LEN / 2; i < LEN; i++) ss_in += (double)in[2 * i] * in[2 * i];
+    const float fold[3] = { 25, 50, 100 }, track[3] = { 0, 50, 100 };
+    double worst = -99;
+    for (int k = 0; k < 3; k++)
+        for (int t = 0; t < 3; t++) {
+            if (fold[k] == 100 && track[t] == 100) continue;   /* folds even this: by design */
+            fivefold f; fresh(&f); f.p.fold = fold[k]; f.p.track = track[t];
+            memcpy(buf, in, sizeof in);
+            run(&f, buf, LEN);
+            double ss = 0;
+            for (int i = LEN / 2; i < LEN; i++) ss += (double)buf[2 * i] * buf[2 * i];
+            const double up = 10 * log10(ss / ss_in);
+            if (up > worst) worst = up;
+            CHECK(fabs(up) < 1.5, "FOLD %.0f TRACK %.0f: hiss %+.1f dB", fold[k], track[t], up);
+        }
+    printf("    -55 dBFS hiss after a note: at most %+.1f dB\n", worst);
+}
+
 /* ADAA2 by subtracting antiderivatives fell apart here: a quiet note rides a
  * 10 V offset in steps of ~1e-5 V, and two nested differences of an F2 near
  * 800 left only rounding. The offsets sit between kinks (5 V, 10 V): a tiny
@@ -502,6 +540,7 @@ int main(void) {
     test_low();
     test_mix_out();
     test_quiet_on_offset();
+    test_hiss();
     test_dc_and_silence();
     test_no_clicks();
     test_corners();

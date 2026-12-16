@@ -61,6 +61,10 @@
       "scale oscillator,",
       "then gives the sound",
       "its own envelope back.",
+      "Anything under -30 dB",
+      "is not lifted, so a",
+      "synth's hiss stays",
+      "quiet.",
       "0% folds by input",
       "level, as the circuit",
       "does."

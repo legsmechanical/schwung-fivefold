@@ -212,6 +212,9 @@ static inline float bq_run(ff_biquad *b, float x) {
  * tools/probe/comp_gen.c: regenerate it when the law, the resamplers or the
  * band limits change; test_level checks it still holds.
  */
+#define LOG_VMIN     (-0.5108256f)                  /* logf(FF_VOLTS_MIN) */
+#define COMP_PER_LOG ((FF_COMP_N - 1) / 2.8134107f) /* 1 / logf(FF_VOLTS_MAX / FF_VOLTS_MIN) */
+
 #ifdef FF_COMP_GEN
 #define COMP(q) 1.0f     /* measuring: no correction but the direct-path scale */
 #else
@@ -219,15 +222,16 @@ static inline float bq_run(ff_biquad *b, float x) {
 #define COMP(q) kComp[q]
 #endif
 
-static float level_gain(float volts) {
-    float pos = logf(volts / FF_VOLTS_MIN) / logf(FF_VOLTS_MAX / FF_VOLTS_MIN) * (FF_COMP_N - 1);
+/* The table's gain at a drive, given as log(volts). The direct-path scale
+ * 1 / (5 min(V, 1)) is the caller's: below 1 V the circuit is nearly linear
+ * with gain 5, and that is undone so a wave too small to fold leaves at the
+ * level it came in. */
+static inline float level_comp(float log_volts) {
+    float pos = (log_volts - LOG_VMIN) * COMP_PER_LOG;
     pos = pos < 0.0f ? 0.0f : (pos > FF_COMP_N - 1 ? (float)(FF_COMP_N - 1) : pos);
     int q = (int)pos;
     if (q > FF_COMP_N - 2) q = FF_COMP_N - 2;
-    const float comp = COMP(q) + (COMP(q + 1) - COMP(q)) * (pos - q);
-    /* below 1 V the circuit is nearly linear with gain 5: scale so FOLD at
-     * its bottom is unity gain */
-    return comp / (float)(K_DIRECT * (volts < 1.0f ? volts : 1.0f));
+    return COMP(q) + (COMP(q + 1) - COMP(q)) * (pos - q);
 }
 
 /* ---- the effect --------------------------------------------------------- */
@@ -235,7 +239,16 @@ static float level_gain(float volts) {
 #define SMOOTH_MS   10.0
 #define ENV_HOLD_MS 50.0
 #define ENV_REL_MS  80.0
-#define ENV_FLOOR   1e-3f    /* -60 dBFS: TRACK will not lift anything quieter */
+#define BUCKET_MS   25.0     /* half the longest period TRACK holds still on (20 Hz) */
+#define DROP_MS     5.0
+/* TRACK lifts a quiet input by at most 30 dB. Anything quieter (a synth's
+ * chorus hiss, a noise floor, the end of a tail) is driven less and less, as
+ * the bare circuit would drive it, instead of being folded as hard as a
+ * full-scale note. At -60 dBFS it lifted hiss between notes into full folds. */
+#define ENV_FLOOR   0.0316228f   /* -30 dBFS */
+#define ENV_MIN     1e-6f        /* keeps the logs finite on silence */
+#define LOG_FLOOR   (-3.4538776f)  /* logf(ENV_FLOOR) */
+
 #define DC_HZ       10.0
 
 #define HB_N     47        /* 12 nonzero tap pairs */
@@ -287,6 +300,8 @@ void fivefold_init(fivefold *f) {
     f->env_rel = (float)exp(-1.0 / (ENV_REL_MS * 1e-3 * FF_SR));
     f->env = ENV_FLOOR;
     f->hold_n = (int)(ENV_HOLD_MS * 1e-3 * FF_SR);
+    f->bk_n = (int)(BUCKET_MS * 1e-3 * FF_SR);
+    f->drop_rel = (float)exp(-1.0 / (DROP_MS * 1e-3 * FF_SR));
     for (int i = 0; i < FF_DLY; i++) f->gback[i] = 1.0f;
     f->fresh = 1;
 }
@@ -315,12 +330,14 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     const float tr0 = f->s_track, tr1 = tr0 + (t_track - tr0) * kb;
     const float mx0 = f->s_mix, mx1 = mx0 + (t_mix - mx0) * kb;
     const float ou0 = f->s_out, ou1 = ou0 + (t_out - ou0) * kb;
-    const float g0 = level_gain(v0), g1 = level_gain(v1);
     f->s_volts = v1; f->s_sym = sy1; f->s_track = tr1; f->s_mix = mx1; f->s_out = ou1;
     const float inv = 1.0f / (float)frames;
     const float dv = (v1 - v0) * inv, dsy = (sy1 * v1 - sy0 * v0) * inv, dtr = (tr1 - tr0) * inv;
-    const float dmx = (mx1 - mx0) * inv, dou = (ou1 - ou0) * inv, dg = (g1 - g0) * inv;
-    float volts = v0, sym_v = sy0 * v0, track = tr0, mix = mx0, out = ou0, gain = g0;
+    const float dmx = (mx1 - mx0) * inv, dou = (ou1 - ou0) * inv;
+    /* volts glide in log, where the level table is indexed: FOLD maps to
+     * volts exponentially, so this is the same glide */
+    const float lv0 = logf(v0), dlv = (logf(v1) - lv0) * inv;
+    float volts = v0, sym_v = sy0 * v0, track = tr0, mix = mx0, out = ou0, log_v = lv0;
 
     f->s_tone += (p->tone - f->s_tone) * kb;
     f->s_low += (p->low - f->s_low) * kb;
@@ -347,7 +364,7 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     const int M = FF_DLY - 1;
 
     for (int i = 0; i < frames; i++) {
-        volts += dv; sym_v += dsy; track += dtr; mix += dmx; out += dou; gain += dg;
+        volts += dv; sym_v += dsy; track += dtr; mix += dmx; out += dou; log_v += dlv;
         const int w = f->dpos, r = (f->dpos - lat) & M;
         f->dpos = (f->dpos + 1) & M;
 
@@ -377,7 +394,15 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
          *   - a peak is taken at once and HELD for 50 ms, longer than a period
          *     down to 20 Hz, so it never sags between peaks (a sag and snap
          *     back is a sawtooth on the drive). A peak within 0.5 % of the held
-         *     one renews the hold; after it, an 80 ms release. */
+         *     one renews the hold; after it, an 80 ms release.
+         *   - but when every peak of the last 25-50 ms sits 6 dB or more
+         *     under the envelope, the input has really dropped away (a note
+         *     stopped, a fast release), and the envelope falls to it in 5 ms,
+         *     hold or not. Half a period of 20 Hz always holds a peak, so a
+         *     steady or slowly decaying tone never trips it. Without it the
+         *     envelope sat on a stopped note's level for ~0.4 s, and the
+         *     folder drove whatever was left (a synth's hiss) at the note's
+         *     level: a swell of hiss 12-21 dB up after every note. */
         float e = 0.0f;
         for (int c = 0; c < 2; c++) {
             ff_chan *ch = &f->ch[c];
@@ -391,14 +416,34 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
             ch->h2 = b; ch->h1 = d;
             if (pk > e) e = pk;
         }
+        if (e > f->bk_cur) f->bk_cur = e;
+        if (++f->bk_i >= f->bk_n) { f->bk_prev = f->bk_cur; f->bk_cur = 0.0f; f->bk_i = 0; }
+        const float recent = f->bk_cur > f->bk_prev ? f->bk_cur : f->bk_prev;
         if (e > f->env) { f->env = e; f->hold = f->hold_n; }
+        else if (recent < 0.5f * f->env) {
+            f->env *= f->drop_rel;
+            if (f->env < recent) f->env = recent;
+            f->hold = 0;
+        }
         else if (e > 0.995f * f->env) f->hold = f->hold_n;
         else if (f->hold > 0) f->hold--;
         else f->env *= f->env_rel;
-        const float env = f->env > ENV_FLOOR ? f->env : ENV_FLOOR;
-        const float g_in = 1.0f + track * (1.0f / env - 1.0f);
-        f->gback[w] = 1.0f + track * (env - 1.0f);
-        const float g_out = gain * f->gback[r];
+        /* The folder is driven at env * g_in of full swing, g_in = TRACK's
+         * share of the lift to full swing, in dB so the lift and the gain
+         * back always cancel. The level table then restores the loudness
+         * for the drive the folder ACTUALLY sees, and env puts the input's
+         * level back. Taking the table at FOLD's volts alone, as if every
+         * input were full scale, gave anything too quiet to fold the whole
+         * makeup: chorus hiss under a note came out up to 20 dB louder. */
+        const float env = f->env > ENV_MIN ? f->env : ENV_MIN;
+        const float log_e = logf(env);
+        const float log_c = log_e > LOG_FLOOR ? log_e : LOG_FLOOR;
+        const float g_in = expf(-track * log_c);
+        const float log_drive = log_v + log_e - track * log_c;   /* volts the folder swings to */
+        const float comp = level_comp(log_drive);
+        f->gback[w] = log_drive < 0.0f ? comp / (K_DIRECT * volts * g_in)   /* linear: undo 5 V/V */
+                                       : comp * env / K_DIRECT;
+        const float g_out = f->gback[r];
 
         for (int c = 0; c < 2; c++) {
             ff_chan *ch = &f->ch[c];

@@ -107,6 +107,9 @@ typedef struct {
     float s_volts, s_sym, s_track, s_mix, s_out, s_tone, s_low;
     float env, env_rel;       /* TRACK's peak follower */
     int hold, hold_n;
+    float bk_cur, bk_prev;    /* peaks in this 25 ms bucket and the last */
+    int bk_i, bk_n;
+    float drop_rel;           /* the fast fall when the input has dropped away */
     float tone_b, tone_a, low_designed;
     int fresh;
 } fivefold;
