@@ -1,4 +1,4 @@
-/* Non-harmonic energy below 16 kHz against the total, 0.5 FS sine, TRACK 100,
+/* Non-harmonic energy below 16 kHz against the total, sine at FF_NOMINAL (FOLD's full drive),
  * TONE off, per FOLD and fundamental.
  *   cc -O2 tools/probe/alias.c dsp/fivefold.c -o /tmp/alias -lm && /tmp/alias */
 #define _GNU_SOURCE
@@ -18,7 +18,7 @@ int main(void) {
         for (int q = 0; q < 4; q++) {
             fivefold f; fivefold_init(&f); f.p.fold = folds[fi]; f.p.tone = FF_TONE_MAX;
             const double hz = fr[q];
-            for (int i = 0; i < N; i++) buf[2 * i] = buf[2 * i + 1] = (float)(0.5 * sin(2 * M_PI * hz * i / 44100));
+            for (int i = 0; i < N; i++) buf[2 * i] = buf[2 * i + 1] = (float)(FF_NOMINAL * sin(2 * M_PI * hz * i / 44100));
             for (int o = 0; o < N; o += 128) fivefold_process(&f, buf + 2 * o, N - o < 128 ? N - o : 128);
             const float *t = buf + 2 * (N - AN);
             double tot = 0, bad = 0; const int H = (int)(hz / 2 + 0.5);

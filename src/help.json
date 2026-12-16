@@ -27,13 +27,13 @@
       "Drive into the",
       "folder, -12 to +24 dB.",
       "",
-      "Turn it up when a",
-      "quiet synth will not",
-      "fold. It changes the",
-      "folds, not the level.",
-      "At TRACK 100 it does",
-      "nothing: TRACK sets",
-      "the drive."
+      "FOLD is set for a",
+      "synth peaking near",
+      "-12 dB. Turn IN up",
+      "when a quieter one",
+      "will not fold. It",
+      "changes the folds,",
+      "not the level."
      ]
     },
     {
@@ -61,28 +61,6 @@
       "halves fold apart and",
       "even harmonics come",
       "in."
-     ]
-    },
-    {
-     "title": "Track",
-     "lines": [
-      "Folds by the shape of",
-      "the sound, not its",
-      "level.",
-      "",
-      "100% drives every",
-      "note into the folder",
-      "as hard as a full",
-      "scale oscillator,",
-      "then gives the sound",
-      "its own envelope back.",
-      "Anything under -30 dB",
-      "is not lifted, so a",
-      "synth's hiss stays",
-      "quiet.",
-      "0% folds by input",
-      "level, as the circuit",
-      "does."
      ]
     },
     {
@@ -131,13 +109,14 @@
   {
    "title": "Level",
    "lines": [
-    "FOLD changes the",
-    "timbre, not the",
-    "level: peaks stay",
-    "where they came in,",
-    "loudness within a",
-    "few dB. Nothing",
-    "limits: use Output."
+    "FOLD and IN change",
+    "the timbre, not the",
+    "level. Louder playing",
+    "folds more, as on the",
+    "hardware. A sound too",
+    "quiet to fold, like a",
+    "synth's hiss, passes",
+    "at its own level."
    ]
   }
  ]

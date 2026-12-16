@@ -12,7 +12,7 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
 - `dsp/fivefold.{h,c}` — the effect. Interleaved stereo float in place, no host types.
 - `src/fivefold_module.c` — the host contract only (audio_fx v2, int16, stringly params, state).
 - `src/module.json` — ONE page of eight, in signal order (Josh, 2026-12-16: "roughly mirrors signal
-  flow"): IN FOLD SYM TRACK / TONE LOW OUT MIX.
+  flow"): IN FOLD SYM TONE / LOW OUT MIX. TRACK was removed the same day (below).
 - `tests/test_fivefold.c` — the laws measured on the output, plus the host contract.
   `tools/pages_check.mjs` runs upstream's validator and planner; `tools/check_help.mjs` measures help
   lines in pixels. Both need `SCHWUNG_SRC` (default `../schwung-current`).
@@ -35,30 +35,38 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
   0.5 % of its range a detent, so a param declared in Hz steps evenly in Hz (100 Hz of TONE a
   detent). The cost is a % readout, not Hz; help and README give landmarks (TONE 41 % = 1.3 kHz,
   LOW 41 % = 100 Hz).
-- **TRACK must not move on a steady tone.** A 1 ms attack follower sagged between peaks and read
-  them where the samples landed; the folder turned the wobble into sidebands 20 dB over the
-  aliasing at 1 kHz. Instant attack, parabolic peak, 50 ms hold. `test_track` compares TRACK 100
-  against TRACK 0 at the same drive.
+- **The level follower must not move on a steady tone.** It sets the folded path's gain; a 1 ms
+  attack follower sagged between peaks and read them where the samples landed, and the wobble came
+  out as sidebands 20 dB over the aliasing at 1 kHz. Instant attack, parabolic peak, 50 ms hold.
+  `test_dynamics` checks 1002 Hz stays at -76 dB.
 
 - **Quiet input must leave at its own level** (Josh, 2026-12-16: a Juno's chorus hiss "gets amped
   way up when 5fold is on the track"). Three causes, all fixed; `test_hiss` guards them:
   the level table was taken at FOLD's volts as if every input were full scale, so anything too
   quiet to fold got the whole makeup (+20 dB at FOLD 100, TRACK 0): it is now taken at the drive
-  the folder actually sees (`log_drive`). TRACK's lift and gain back were blended linearly, which
-  do not cancel between 0 and 100 (+40-50 dB of hiss at TRACK 50): now in dB. TRACK lifted
-  anything down to -60 dBFS into full folds, and its envelope sat on a stopped note for ~0.4 s,
-  driving the hiss under it at the note's level: the floor is -30 dBFS, and when every peak of the
-  last 25-50 ms is 6 dB under the envelope it falls in 5 ms (half a period of 20 Hz always holds
-  a peak, so steady and decaying tones never trip it: verified bit-identical to before, 20-110 Hz).
-- **INPUT is drive, not level.** All of it at TRACK 0, none at TRACK 100 (TRACK sets the drive);
-  the gain back restores the input's own level, so it moves the folds only. Josh weighed a
-  hardware-like level instead (fixed output scale, no makeup; branch `hardware-like`, 2026-12-16):
-  it put a Juno's hiss 14 dB over the notes at the defaults, worse than before, so he kept the
-  level that follows the input. The gain is on the folded path only; dry and LOW never get any.
+  the folder actually sees (`log_drive`). The follower sat on a stopped note for ~0.4 s, so the
+  hiss under it got the note's gain: when every peak of the last 25-50 ms is 6 dB under it, it
+  now falls in 5 ms (half a period of 20 Hz always holds a peak, so steady and decaying tones never
+  trip it). TRACK made it far worse (+40-50 dB at TRACK 50, full folds down to -60 dBFS).
+- **TRACK is gone** (Josh, 2026-12-16, "do we even need track?" -> "remove it"). It drove every
+  input to full swing; INPUT covers the real need (a quiet synth that will not fold), and the
+  folder now responds to dynamics as the hardware does. Old states' `track=` is ignored.
+- **FOLD is calibrated for -12 dBFS** (`FF_NOMINAL`): a sound peaking there swings the folder to
+  FOLD's volts. Without TRACK, a full-scale calibration left a typical synth barely folding at the
+  defaults. The level table is measured with a sine at FF_NOMINAL.
+- **INPUT is drive, not level**: the gain back restores the input's own level, so it moves the
+  folds only. Josh weighed a hardware-like level instead (fixed output scale, no makeup; branch
+  `hardware-like`, 2026-12-16): it put a Juno's hiss 14 dB over the notes at the defaults, so he
+  kept the level that follows the input. The gain is on the folded path only; dry and LOW never
+  get any.
+- **The law is held flat past 9.513 V** (`FF_RAIL`, the 6th segment), where the last cell's steep
+  segment reaches the law's largest swing below it (3.39). INPUT +24 and SYM drive far past 10 V,
+  where the paper's law grows without bound. SYM's offset is capped at half the rail, or a quiet
+  note on SYM 100 at FOLD 100 sat on the flat and went silent.
 - **ADAA2 must never subtract antiderivatives.** The textbook form `2 (D01 - D12) / (x0 - x2)` with
   `D = (F2(a) - F2(b)) / (a - b)` is ill-conditioned: F2 is ~800 at 10 V, and a 1e-4 V wobble on a
-  10 V offset came out 100 V wrong. It hid from every alias test because TRACK keeps steps large;
-  SYM with TRACK 0, or the slow top of a bass note, would have hit it. The fix is in `fold_adaa`:
+  10 V offset came out 100 V wrong. It hid from every alias test because a full swing keeps steps
+  large; SYM on a quiet note, or the slow top of a bass note, would have hit it. The fix is in `fold_adaa`:
   one segment means the law at the mean of three inputs (exact), and across kinks D integrates F1
   piecewise from each cubic's own divided difference. `test_quiet_on_offset` guards it.
 - **Thresholds are b/a, not the printed T.** The paper rounds T to four places; as printed the law

@@ -15,11 +15,11 @@
  *
  * What this adds to the circuit, because an effect is fed arbitrary audio and
  * not a 5 V sine:
- *   - TRACK: an envelope normalizer that drives the folder as if every input
- *     were full scale, and puts the input's envelope back afterwards.
+ *   - INPUT: drive into the folder, in dB, beside FOLD.
  *   - LOW: a crossover below which the signal is not folded at all.
- *   - level: the output is held near the input's loudness as FOLD moves,
- *     without letting a folded sine peak above the input.
+ *   - level: the folded path leaves near the input's own loudness, whatever
+ *     FOLD and INPUT do, without letting a folded sine peak above the input,
+ *     and a sound too quiet to fold (a synth's hiss) at the level it came in.
  *
  * Interleaved stereo float at 44100 Hz, in place. No host types.
  */
@@ -58,14 +58,21 @@
 #define FF_VOLTS_MAX     10.0f
 #define FF_COMP_N        33         /* level table: FOLD steps (log volts) */
 
-#define FF_SEGS          5          /* the law's linear pieces: -5..5 */
+/* V: past this the law is held flat. It is where the last cell's steep
+ * segment reaches the law's largest swing anywhere below it (3.39, at 4.08 V),
+ * so the folder's output is bounded however hard INPUT and SYM drive it. */
+#define FF_RAIL          9.513f
+#define FF_SEGS          6          /* the law's linear pieces: -6..6, the outer two the rail */
+/* The level FOLD is set for: a sound peaking here swings the folder to
+ * FOLD's volts (0.6 V at 0 %, 10 V at 100 %). -12 dBFS, about where a synth
+ * plays; INPUT moves a hotter or quieter one to it. */
+#define FF_NOMINAL       0.25f
 #define FF_HB_MAXN       47         /* halfband taps (4k+3) */
 #define FF_DLY           32         /* base-rate delay line, a power of 2 */
 
 typedef struct {
     float fold;     /* %, 0..100 */
     float sym;      /* %, -100..100 */
-    float track;    /* %, 0..100 */
     float tone;     /* knob %; FF_TONE_MAX = open */
     float low;      /* knob %; FF_LOW_MIN = off */
     float mix;      /* %, 0..100 */
@@ -94,7 +101,7 @@ typedef struct {
     ff_biquad lp[2], hp[2];   /* LOW: LR4 = two Butterworth 2nds each side */
     float x1, x2;             /* ADAA: the last two oversampled inputs */
     int s1, s2;               /* their segments of the law */
-    float h1, h2;             /* TRACK: the last two samples, to read a peak */
+    float h1, h2;             /* the follower: the last two samples, to read a peak */
     float dry[FF_DLY], lo[FF_DLY];   /* delayed to meet the folded path */
     float dc_x, dc_y, tone_z;
 } ff_chan;
@@ -105,10 +112,10 @@ typedef struct {
     ff_hbk hb;
     float sl[2 * FF_SEGS + 1], of[2 * FF_SEGS + 1];   /* law = sl v + of, per segment */
     double al[2 * FF_SEGS + 1], be[2 * FF_SEGS + 1], ga[2 * FF_SEGS + 1];   /* F2 = al v^3 + be v^2 + ga v */
-    float gback[FF_DLY];      /* TRACK's gain back, delayed with the signal */
+    float gback[FF_DLY];      /* the folded path's level, delayed with the signal */
     int dpos, latency;        /* base-rate frames through the resamplers */
-    float s_volts, s_sym, s_track, s_mix, s_out, s_tone, s_low, s_login;
-    float env, env_rel;       /* TRACK's peak follower */
+    float s_volts, s_sym, s_mix, s_out, s_tone, s_low, s_login;
+    float env, env_rel;       /* the input's peak follower */
     int hold, hold_n;
     float bk_cur, bk_prev;    /* peaks in this 25 ms bucket and the last */
     int bk_i, bk_n;

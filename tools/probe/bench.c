@@ -7,8 +7,8 @@
 #include <time.h>
 static float buf[2 * 128];
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
-static double cost(float fold, int low, int track, int tone) {
-    fivefold f; fivefold_init(&f); f.p.fold = fold; f.p.low = low > 0 ? fivefold_low_pct(low) : FF_LOW_MIN; f.p.track = track; f.p.tone = tone < 20000 ? fivefold_tone_pct(tone) : FF_TONE_MAX;
+static double cost(float fold, int low, int tone) {
+    fivefold f; fivefold_init(&f); f.p.fold = fold; f.p.low = low > 0 ? fivefold_low_pct(low) : FF_LOW_MIN; f.p.tone = tone < 20000 ? fivefold_tone_pct(tone) : FF_TONE_MAX;
     const int blocks = 44100 * 3 / 128; double ph = 0, best = 1e9;
     for (int rep = 0; rep < 3; rep++) {
         const double t0 = now();
@@ -22,7 +22,7 @@ static double cost(float fold, int low, int track, int tone) {
     return 100 * best;
 }
 int main(void) {
-    printf("fold 50, defaults            : %5.2f%%\n", cost(50, 20, 100, 20000));
-    printf("fold 100, track 0            : %5.2f%%\n", cost(100, 20, 0, 20000));
-    printf("fold 100, low 150, tone 1330 : %5.2f%%\n", cost(100, 150, 100, 1330));
+    printf("fold 50, defaults            : %5.2f%%\n", cost(50, 20, 20000));
+    printf("fold 100                     : %5.2f%%\n", cost(100, 20, 20000));
+    printf("fold 100, low 150, tone 1330 : %5.2f%%\n", cost(100, 150, 1330));
 }

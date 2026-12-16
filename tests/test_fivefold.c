@@ -12,9 +12,10 @@
  *   - the level holds: peaks at the input's, loudness within a few dB
  *   - SYM 0 makes odd harmonics only (the law is odd); SYM off 0 adds evens
  *   - aliasing below 16 kHz, at full FOLD and below
- *   - TRACK 100 folds a quiet note exactly as it folds a loud one, at the
- *     quiet note's level, and holds still on a steady tone; TRACK 0 folds by
- *     level
+ *   - a louder note folds more and leaves at its own level; the level
+ *     follower holds still on a steady tone
+ *   - INPUT drives the folds, not the level
+ *   - a synth's hiss leaves at the level it came in
  *   - the dry and low bands meet the folded path in time
  *   - LOW passes the band below it untouched and unfolded
  *   - MIX 0 is the input, OUT is a gain
@@ -140,8 +141,8 @@ static void test_law(void) {
 static void test_unity(void) {
     printf("FOLD 0 is unity and clean\n");
     fivefold f; fresh(&f);
-    f.p.fold = 0; f.p.track = 0;
-    sine(buf, LEN, 1000, 0.1);   /* 0.06 V into the circuit: under every threshold */
+    f.p.fold = 0;
+    sine(buf, LEN, 1000, 0.1);   /* 0.24 V into the circuit: under every threshold */
     run(&f, buf, LEN);
     const double a = tone_amp(tail(), 1000);
     /* ADAA2 at 2x is a 3-tap average for a linear law: -0.09 dB at 1 kHz */
@@ -155,7 +156,7 @@ static void test_brightens(void) {
     const float folds[3] = { 0, 50, 100 };
     for (int k = 0; k < 3; k++) {
         fivefold f; fresh(&f); f.p.fold = folds[k];
-        sine(buf, LEN, 220, 0.5);
+        sine(buf, LEN, 220, FF_NOMINAL);
         run(&f, buf, LEN);
         c[k] = centroid(tail(), 220);
     }
@@ -164,17 +165,17 @@ static void test_brightens(void) {
 }
 
 static void test_level(void) {
-    printf("level holds as FOLD moves (TRACK 100)\n");
+    printf("level holds as FOLD moves\n");
     const double hz[3] = { 110, 440, 880 };
     double pk_hi = -99, pk_lo = 99, rms_lo = 99;
     for (int q = 0; q <= 10; q++)
         for (int h = 0; h < 3; h++) {
             fivefold f; fresh(&f); f.p.fold = 10.0f * q;
-            sine(buf, LEN, hz[h], 0.5);
+            sine(buf, LEN, hz[h], FF_NOMINAL);
             run(&f, buf, LEN);
             double pk = 0, ss = 0;
             for (int i = 0; i < AN; i++) { pk = fmax(pk, fabs(tail()[2 * i])); ss += tail()[2 * i] * tail()[2 * i]; }
-            const double pdb = db(pk / 0.5), rdb = 10 * log10(ss / AN / 0.125);
+            const double pdb = db(pk / FF_NOMINAL), rdb = 10 * log10(ss / AN / (FF_NOMINAL * FF_NOMINAL / 2));
             pk_hi = fmax(pk_hi, pdb); pk_lo = fmin(pk_lo, pdb); rms_lo = fmin(rms_lo, rdb);
         }
     printf("    peak %+.1f..%+.1f dB, loudness down to %+.1f dB\n", pk_lo, pk_hi, rms_lo);
@@ -187,7 +188,7 @@ static void test_level(void) {
 static void test_symmetry(void) {
     printf("SYM 0 is odd harmonics only; SYM adds evens\n");
     fivefold f; fresh(&f); f.p.fold = 80;
-    sine(buf, LEN, 220, 0.5);
+    sine(buf, LEN, 220, FF_NOMINAL);
     run(&f, buf, LEN);
     double odd = 0, even = 0;
     for (int m = 1; m < 40; m++) {
@@ -196,7 +197,7 @@ static void test_symmetry(void) {
     }
     CHECK(db(even / odd) < -100, "SYM 0: strongest even harmonic %.1f dB", db(even / odd));
     fresh(&f); f.p.fold = 80; f.p.sym = 40;
-    sine(buf, LEN, 220, 0.5);
+    sine(buf, LEN, 220, FF_NOMINAL);
     run(&f, buf, LEN);
     odd = even = 0;
     for (int m = 1; m < 40; m++) {
@@ -208,7 +209,7 @@ static void test_symmetry(void) {
 
 static void test_aliasing(void) {
     printf("aliasing below 16 kHz\n");
-    /* measured (2x, ADAA2): FOLD 100 -95/-79/-60/-48 dB at 110/440/1002/2490
+    /* measured (2x, ADAA2): FOLD 100 -95/-78/-60/-47 dB at 110/440/1002/2490
      * Hz, FOLD 60 -105/-88/-76/-66. The limits leave a few dB. */
     const float fold[2] = { 60, 100 };
     const double hz[4] = { 110, 440, 1002, 2490 };
@@ -216,7 +217,7 @@ static void test_aliasing(void) {
     for (int k = 0; k < 2; k++)
         for (int q = 0; q < 4; q++) {
             fivefold f; fresh(&f); f.p.fold = fold[k];
-            sine(buf, LEN, hz[q], 0.5);
+            sine(buf, LEN, hz[q], FF_NOMINAL);
             run(&f, buf, LEN);
             const double a = alias_db(tail(), hz[q], 16000);
             printf("    FOLD %3.0f %5.0f Hz: %6.1f dB\n", fold[k], hz[q], a);
@@ -224,56 +225,51 @@ static void test_aliasing(void) {
         }
 }
 
-static double h3_over_h1(float level, float track, double *h1) {
-    fivefold f; fresh(&f); f.p.fold = 60; f.p.track = track;
+static double h3_over_h1(float level, double *h1) {
+    fivefold f; fresh(&f); f.p.fold = 60;
     sine(buf, LEN, 220, level);
     run(&f, buf, LEN);
-    *h1 = tone_amp(tail(), 220);
-    return db(tone_amp(tail(), 660) / *h1);
+    double ss = 0;
+    for (int i = 0; i < AN; i++) ss += tail()[2 * i] * tail()[2 * i];
+    *h1 = sqrt(ss / AN);   /* loudness: a folded wave's fundamental is not it */
+    return db(tone_amp(tail(), 660) / tone_amp(tail(), 220));
 }
 
-static void test_track(void) {
-    printf("TRACK folds by shape, not level, and holds still\n");
+static void test_dynamics(void) {
+    printf("a louder note folds more, each at its own level; the follower holds still\n");
     double loud1, quiet1;
-    const double loud = h3_over_h1(1.0f, 100, &loud1);
-    const double quiet = h3_over_h1(1.0f / 16, 100, &quiet1);   /* -24 dB */
-    CHECK(fabs(loud - quiet) < 0.5, "TRACK 100: h3/h1 %.2f dB loud, %.2f dB quiet", loud, quiet);
-    CHECK(fabs(db(loud1 / quiet1) - 24.08) < 0.5, "TRACK 100: level gap %.2f dB, want 24", db(loud1 / quiet1));
-    const double loud0 = h3_over_h1(1.0f, 0, &loud1);
-    const double quiet0 = h3_over_h1(1.0f / 16, 0, &quiet1);
-    CHECK(fabs(loud0 - quiet0) > 10, "TRACK 0: h3/h1 %.2f vs %.2f dB, should differ", loud0, quiet0);
-    /* The follower must not move on a steady tone: a sampled peak that
-     * drifts with where the samples land (1002 Hz: 44.01 samples a period)
-     * came out as sidebands 20 dB over the aliasing. TRACK 100 must be as
-     * clean as TRACK 0 at the same drive. */
-    double a[2];
-    for (int t = 0; t < 2; t++) {
-        fivefold f; fresh(&f); f.p.fold = 60; f.p.track = t ? 100.0f : 0.0f;
-        /* TRACK 0 at full scale drives exactly what TRACK 100 does */
-        sine(buf, LEN, 1002, t ? 0.25 : 1.0);
-        run(&f, buf, LEN);
-        a[t] = alias_db(tail(), 1002, 16000);
-    }
-    printf("    1002 Hz, FOLD 60: TRACK 0 %.1f dB, TRACK 100 %.1f dB\n", a[0], a[1]);
-    CHECK(a[1] < a[0] + 3.0, "TRACK adds %.1f dB of sidebands", a[1] - a[0]);
+    const double loud = h3_over_h1(FF_NOMINAL, &loud1);
+    const double quiet = h3_over_h1(FF_NOMINAL / 16, &quiet1);   /* -24 dB */
+    printf("    h3/h1 %.1f dB at the nominal level, %.1f dB 24 dB under; level gap %.1f dB\n",
+           loud, quiet, db(loud1 / quiet1));
+    CHECK(fabs(loud - quiet) > 10, "h3/h1 %.2f vs %.2f dB: should differ", loud, quiet);
+    CHECK(fabs(db(loud1 / quiet1) - 24.08) < 3.0, "level gap %.2f dB, want about 24", db(loud1 / quiet1));
+    /* The follower sets the folded path's gain. It must not move on a steady
+     * tone: a sampled peak that drifts with where the samples land (1002 Hz:
+     * 44.01 samples a period) came out as sidebands 20 dB over the aliasing.
+     * Measured -76.2 dB with it holding still. */
+    fivefold f; fresh(&f); f.p.fold = 60;
+    sine(buf, LEN, 1002, FF_NOMINAL);
+    run(&f, buf, LEN);
+    const double a = alias_db(tail(), 1002, 16000);
+    printf("    1002 Hz, FOLD 60: %.1f dB non-harmonic\n", a);
+    CHECK(a < -72, "the follower adds sidebands: %.1f dB", a);
 }
 
-/* the gain of a 5 kHz tone through FOLD 0 at MIX 50: dry and wet in time add
- * to ~(1 + wet)/2; a frame apart they comb */
 static void test_alignment(void) {
     printf("dry and low bands meet the folded path in time\n");
-    fivefold f; fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.mix = 50;
+    fivefold f; fresh(&f); f.p.fold = 0; f.p.mix = 50;
     sine(buf, LEN, 5000, 0.1);
     run(&f, buf, LEN);
     const double g = tone_amp(tail(), 5000) / 0.1;
     printf("    MIX 50, 5 kHz: %.4f\n", g);
     CHECK(g > 0.97, "dry + wet at 5 kHz: %.4f (out of time?)", g);
     /* LOW: the bands are an LR4 pair, so in time they sum to an all-pass */
-    fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.low = fivefold_low_pct(400);
+    fresh(&f); f.p.fold = 0; f.p.low = fivefold_low_pct(400);
     double worst = 0;
     const double hz[3] = { 200, 400, 800 };
     for (int k = 0; k < 3; k++) {
-        fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.low = fivefold_low_pct(400);
+        fresh(&f); f.p.fold = 0; f.p.low = fivefold_low_pct(400);
         sine(buf, LEN, hz[k], 0.1);
         run(&f, buf, LEN);
         worst = fmax(worst, fabs(db(tone_amp(tail(), hz[k]) / 0.1)));
@@ -304,13 +300,13 @@ static void test_tapers(void) {
            12 * log2(fivefold_low_hz(50.5f) / fivefold_low_hz(50)));
     /* the first detent off LOW's "off" crosses over at ~20 Hz: nothing moves */
     fivefold f; fresh(&f); f.p.fold = 80;
-    sine(buf, LEN, 110, 0.5);
+    sine(buf, LEN, 110, FF_NOMINAL);
     run(&f, buf, LEN / 2);
     f.p.low = 0.5f;
     run(&f, buf + LEN, LEN / 2);
     const double a = tone_amp(tail(), 330);
     fresh(&f); f.p.fold = 80;
-    sine(buf, LEN, 110, 0.5);
+    sine(buf, LEN, 110, FF_NOMINAL);
     run(&f, buf, LEN);
     CHECK(fabs(db(a / tone_amp(tail(), 330))) < 0.2, "LOW off -> 0.5 %%: 3rd harmonic moved %.2f dB",
           db(a / tone_amp(tail(), 330)));
@@ -335,51 +331,56 @@ static void test_low(void) {
 static void test_mix_out(void) {
     printf("MIX 0 is the input; OUT is a gain\n");
     fivefold f; fresh(&f); f.p.fold = 100; f.p.mix = 0;
-    sine(buf, LEN, 1000, 0.5);
+    sine(buf, LEN, 1000, FF_NOMINAL);
     run(&f, buf, LEN);
     const double a = tone_amp(tail(), 1000);
-    CHECK(fabs(db(a / 0.5)) < 0.01, "MIX 0: 1 kHz at %.3f dB", db(a / 0.5));
+    CHECK(fabs(db(a / FF_NOMINAL)) < 0.01, "MIX 0: 1 kHz at %.3f dB", db(a / FF_NOMINAL));
     CHECK(alias_db(tail(), 1000, 20000) < -90, "MIX 0 is not clean");
-    fresh(&f); f.p.fold = 0; f.p.track = 0; f.p.out = 6;
+    fresh(&f); f.p.fold = 0; f.p.out = 6;
     sine(buf, LEN, 1000, 0.1);
     run(&f, buf, LEN);
     CHECK(fabs(db(tone_amp(tail(), 1000) / 0.1) - 6) < 0.15, "OUT +6: %.3f dB", db(tone_amp(tail(), 1000) / 0.1));
 }
 
-/* INPUT is drive: at TRACK 0 it moves the folds and not the level (the
- * gain back restores the input's own); at TRACK 100 it does nothing, as
- * TRACK sets the drive itself. */
+/* INPUT is drive: it moves the folds and not the level (the gain back
+ * restores the input's own). */
 static void test_input(void) {
-    printf("INPUT drives the folder at TRACK 0, not the level; nothing at TRACK 100\n");
+    printf("INPUT drives the folder, not the level\n");
     double cen[3];
     const float in[3] = { -12, 0, 12 };
     for (int k = 0; k < 3; k++) {
-        fivefold f; fresh(&f); f.p.fold = 60; f.p.track = 0; f.p.in = in[k];
-        sine(buf, LEN, 220, 0.5);
+        fivefold f; fresh(&f); f.p.fold = 30; f.p.in = in[k];
+        sine(buf, LEN, 220, FF_NOMINAL);
         run(&f, buf, LEN);
         cen[k] = centroid(tail(), 220);
     }
-    printf("    TRACK 0: centroid %.0f / %.0f / %.0f Hz at INPUT -12 / 0 / +12\n", cen[0], cen[1], cen[2]);
+    printf("    centroid %.0f / %.0f / %.0f Hz at INPUT -12 / 0 / +12\n", cen[0], cen[1], cen[2]);
     CHECK(cen[1] > 1.5 * cen[0] && cen[2] > 1.2 * cen[1], "INPUT does not drive the folds: %.0f %.0f %.0f", cen[0], cen[1], cen[2]);
     double rms[3];
     for (int k = 0; k < 3; k++) {
-        fivefold f; fresh(&f); f.p.fold = 60; f.p.track = 0; f.p.in = in[k];
-        sine(buf, LEN, 220, 0.5);
+        fivefold f; fresh(&f); f.p.fold = 30; f.p.in = in[k];
+        sine(buf, LEN, 220, FF_NOMINAL);
         run(&f, buf, LEN);
         double ss = 0;
         for (int i = 0; i < AN; i++) ss += tail()[2 * i] * tail()[2 * i];
-        rms[k] = 10 * log10(ss / AN / (0.5 * 0.5 / 2));
+        rms[k] = 10 * log10(ss / AN / (FF_NOMINAL * FF_NOMINAL / 2));
     }
-    printf("    TRACK 0: loudness %+.1f / %+.1f / %+.1f dB\n", rms[0], rms[1], rms[2]);
+    printf("    loudness %+.1f / %+.1f / %+.1f dB\n", rms[0], rms[1], rms[2]);
     for (int k = 0; k < 3; k++) CHECK(fabs(rms[k]) < 5.0, "INPUT %.0f moves the level %+.1f dB", in[k], rms[k]);
-    double t100[2];
-    for (int k = 0; k < 2; k++) {
-        fivefold f; fresh(&f); f.p.fold = 60; f.p.in = k ? 12.0f : -12.0f;
-        sine(buf, LEN, 220, 0.3);
+    /* driven far past the circuit's range (INPUT +24, SYM, a full-scale
+     * square): the rail holds the output down */
+    double worst = 0;
+    const float sym[3] = { -100, 0, 100 };
+    for (int k = 0; k < 3; k++) {
+        fivefold f; fresh(&f); f.p.fold = 100; f.p.in = FF_IN_MAX; f.p.sym = sym[k];
+        for (int i = 0; i < LEN; i++) buf[2 * i] = buf[2 * i + 1] = ((i / 100) & 1) ? 1.0f : -1.0f;
         run(&f, buf, LEN);
-        t100[k] = tone_amp(tail(), 220);
+        for (int i = 0; i < AN; i++) worst = fmax(worst, fabs(tail()[2 * i]));
     }
-    CHECK(fabs(db(t100[1] / t100[0])) < 0.05, "INPUT moves TRACK 100 by %.3f dB", db(t100[1] / t100[0]));
+    printf("    INPUT +24, FOLD 100, a full-scale square: peak %.3f\n", worst);
+    /* the law stays inside the input's peak; the rest is the halfband
+     * ringing on a square's edges (a band-limited square overshoots ~9 %) */
+    CHECK(worst < 1.15, "past the rail, peaks reach %.3f", worst);
 }
 
 /* A synth's own low noise (a chorus's hiss) must leave at the level it came
@@ -403,19 +404,18 @@ static void test_hiss(void) {
     }
     double ss_in = 0;
     for (int i = LEN / 2; i < LEN; i++) ss_in += (double)in[2 * i] * in[2 * i];
-    const float fold[3] = { 25, 50, 100 }, track[3] = { 0, 50, 100 };
+    const float fold[3] = { 25, 50, 100 };
     double worst = -99;
     for (int k = 0; k < 3; k++)
-        for (int t = 0; t < 3; t++) {
-            if (fold[k] == 100 && track[t] == 100) continue;   /* folds even this: by design */
-            fivefold f; fresh(&f); f.p.fold = fold[k]; f.p.track = track[t];
+        {
+            fivefold f; fresh(&f); f.p.fold = fold[k];
             memcpy(buf, in, sizeof in);
             run(&f, buf, LEN);
             double ss = 0;
             for (int i = LEN / 2; i < LEN; i++) ss += (double)buf[2 * i] * buf[2 * i];
             const double up = 10 * log10(ss / ss_in);
             if (up > worst) worst = up;
-            CHECK(fabs(up) < 1.5, "FOLD %.0f TRACK %.0f: hiss %+.1f dB", fold[k], track[t], up);
+            CHECK(fabs(up) < 1.5, "FOLD %.0f: hiss %+.1f dB", fold[k], up);
         }
     printf("    -55 dBFS hiss after a note: at most %+.1f dB\n", worst);
 }
@@ -428,7 +428,7 @@ static void test_quiet_on_offset(void) {
     printf("a quiet note on SYM's offset stays clean\n");
     const float syms[3] = { 50, 100, -100 };
     for (int q = 0; q < 3; q++) {
-        fivefold f; fresh(&f); f.p.fold = 100; f.p.sym = syms[q]; f.p.track = 0;
+        fivefold f; fresh(&f); f.p.fold = 100; f.p.sym = syms[q];
         sine(buf, LEN, 110, 0.001);   /* -60 dBFS */
         run(&f, buf, LEN);
         double peak = 0;
@@ -443,13 +443,13 @@ static void test_quiet_on_offset(void) {
 static void test_dc_and_silence(void) {
     printf("SYM's DC is blocked; silence stays silence\n");
     fivefold f; fresh(&f); f.p.fold = 100; f.p.sym = 100;
-    sine(buf, LEN, 220, 0.5);
+    sine(buf, LEN, 220, FF_NOMINAL);
     run(&f, buf, LEN);
     double mean = 0;
     for (int i = 0; i < AN; i++) mean += tail()[2 * i];
     mean /= AN;
     CHECK(fabs(mean) < 1e-3, "DC under SYM 100: %g", mean);
-    /* SYM's offset leaves through TRACK's gain, which holds 50 ms and then
+    /* SYM's offset leaves through the follower's gain, which holds 50 ms and then
      * falls with the 80 ms release, and a DC blocker passes some of a moving
      * DC: it is gone once the follower reaches its floor */
     memset(buf, 0, sizeof buf);
@@ -481,12 +481,12 @@ static void test_no_clicks(void) {
     double steady = 0;
     for (int q = 0; q <= 20; q++) {
         fivefold g; fresh(&g); g.p.fold = 5.0f * q;
-        sine(buf, LEN / 4, 110, 0.5);
+        sine(buf, LEN / 4, 110, FF_NOMINAL);
         run(&g, buf, LEN / 4);
         steady = fmax(steady, max_step(LEN / 8, LEN / 4));
     }
     fivefold f; fresh(&f); f.p.fold = 0;
-    sine(buf, LEN, 110, 0.5);
+    sine(buf, LEN, 110, FF_NOMINAL);
     run(&f, buf, half);
     f.p.fold = 100;
     run(&f, buf + 2 * half, LEN - half);
@@ -497,13 +497,13 @@ static void test_no_clicks(void) {
 static void test_corners(void) {
     printf("no NaN at the corners of the knob space\n");
     const float fold[2] = { 0, 100 }, sym[3] = { -100, 0, 100 }, tone[2] = { FF_TONE_MIN, FF_TONE_MAX };
-    const float low[2] = { FF_LOW_MIN, FF_LOW_MAX }, track[2] = { 0, 100 };
+    const float low[2] = { FF_LOW_MIN, FF_LOW_MAX }, in[2] = { FF_IN_MIN, FF_IN_MAX };
     int bad = 0;
     for (int a = 0; a < 2; a++) for (int b = 0; b < 3; b++)
     for (int t = 0; t < 2; t++) for (int l = 0; l < 2; l++) for (int r = 0; r < 2; r++) {
         fivefold f; fivefold_init(&f);
         f.p.fold = fold[a]; f.p.sym = sym[b]; f.p.tone = tone[t];
-        f.p.low = low[l]; f.p.track = track[r]; f.p.out = FF_OUT_MAX;
+        f.p.low = low[l]; f.p.in = in[r]; f.p.out = FF_OUT_MAX;
         /* a full-scale square: the hardest edges there are */
         for (int i = 0; i < SR / 10; i++) buf[2 * i] = buf[2 * i + 1] = ((i / 50) & 1) ? 1.0f : -1.0f;
         run(&f, buf, SR / 10);
@@ -555,7 +555,7 @@ static void test_module(void) {
 static void bench(void) {
     fivefold f; fivefold_init(&f);
     f.p.low = fivefold_low_pct(150); f.p.tone = fivefold_tone_pct(FF_TONE_259);
-    sine(buf, LEN, 110, 0.5);
+    sine(buf, LEN, 110, FF_NOMINAL);
     const clock_t c0 = clock();
     for (int r = 0; r < 5; r++) run(&f, buf, LEN);
     const double s = (double)(clock() - c0) / CLOCKS_PER_SEC;
@@ -570,7 +570,7 @@ int main(void) {
     test_level();
     test_symmetry();
     test_aliasing();
-    test_track();
+    test_dynamics();
     test_alignment();
     test_tapers();
     test_low();

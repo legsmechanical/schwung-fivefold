@@ -31,7 +31,6 @@ static const ff_field kFields[] = {
     { "in",     FF_IN_MIN,    FF_IN_MAX },
     { "fold",   FF_FOLD_MIN,  FF_FOLD_MAX },
     { "sym",    -FF_SYM_MAX,  FF_SYM_MAX },
-    { "track",  0.0f,         100.0f },
     { "tone",   FF_TONE_MIN,  FF_TONE_MAX },
     { "low",    FF_LOW_MIN,   FF_LOW_MAX },
     { "mix",    0.0f,         100.0f },
@@ -43,7 +42,6 @@ static float *slot(fivefold_params *p, const char *key) {
     if (!strcmp(key, "in"))    return &p->in;
     if (!strcmp(key, "fold"))  return &p->fold;
     if (!strcmp(key, "sym"))   return &p->sym;
-    if (!strcmp(key, "track")) return &p->track;
     if (!strcmp(key, "tone"))  return &p->tone;
     if (!strcmp(key, "low"))   return &p->low;
     if (!strcmp(key, "mix"))   return &p->mix;
