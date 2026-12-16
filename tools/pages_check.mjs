@@ -55,7 +55,7 @@ for (const f of findings) {
 // ---- the page: ONE page of seven, the folder on row one and what is done
 // with its output on row two
 {
-    const want = "fold sym track tone low mix out";
+    const want = "in fold sym track tone low out mix";
     const { pages } = planPages({ hierarchy, chainParams, visible: () => true });
     const knobPages = pages.filter((p) => p.kind === PAGE_KNOBS);
     const got = knobPages.map((p) => (p.keys || []).join(" ")).join(" | ");

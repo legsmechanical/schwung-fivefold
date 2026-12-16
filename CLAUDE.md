@@ -11,7 +11,8 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
 
 - `dsp/fivefold.{h,c}` — the effect. Interleaved stereo float in place, no host types.
 - `src/fivefold_module.c` — the host contract only (audio_fx v2, int16, stringly params, state).
-- `src/module.json` — ONE page of seven: FOLD SYM TRACK / TONE LOW MIX OUT.
+- `src/module.json` — ONE page of eight, in signal order (Josh, 2026-12-16: "roughly mirrors signal
+  flow"): IN FOLD SYM TRACK / TONE LOW OUT MIX.
 - `tests/test_fivefold.c` — the laws measured on the output, plus the host contract.
   `tools/pages_check.mjs` runs upstream's validator and planner; `tools/check_help.mjs` measures help
   lines in pixels. Both need `SCHWUNG_SRC` (default `../schwung-current`).
@@ -49,6 +50,11 @@ install folder and the repo stay `fivefold`, so saved projects keep finding it.
   driving the hiss under it at the note's level: the floor is -30 dBFS, and when every peak of the
   last 25-50 ms is 6 dB under the envelope it falls in 5 ms (half a period of 20 Hz always holds
   a peak, so steady and decaying tones never trip it: verified bit-identical to before, 20-110 Hz).
+- **INPUT is drive, not level.** All of it at TRACK 0, none at TRACK 100 (TRACK sets the drive);
+  the gain back restores the input's own level, so it moves the folds only. Josh weighed a
+  hardware-like level instead (fixed output scale, no makeup; branch `hardware-like`, 2026-12-16):
+  it put a Juno's hiss 14 dB over the notes at the defaults, worse than before, so he kept the
+  level that follows the input. The gain is on the folded path only; dry and LOW never get any.
 - **ADAA2 must never subtract antiderivatives.** The textbook form `2 (D01 - D12) / (x0 - x2)` with
   `D = (F2(a) - F2(b)) / (a - b)` is ill-conditioned: F2 is ~800 at 10 V, and a 1e-4 V wobble on a
   10 V offset came out 100 V wrong. It hid from every alias test because TRACK keeps steps large;

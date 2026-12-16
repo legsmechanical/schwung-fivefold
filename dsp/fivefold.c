@@ -248,6 +248,7 @@ static inline float level_comp(float log_volts) {
 #define ENV_FLOOR   0.0316228f   /* -30 dBFS */
 #define ENV_MIN     1e-6f        /* keeps the logs finite on silence */
 #define LOG_FLOOR   (-3.4538776f)  /* logf(ENV_FLOOR) */
+#define LOG_DB      0.11512925f    /* ln(10) / 20 */
 
 #define DC_HZ       10.0
 
@@ -262,6 +263,7 @@ void fivefold_init(fivefold *f) {
     f->p.tone = FF_TONE_MAX;
     f->p.low = FF_LOW_MIN;
     f->p.mix = 100.0f;
+    f->p.in = 0.0f;
     f->p.out = 0.0f;
 
     for (int j = -FF_SEGS; j <= FF_SEGS; j++) {
@@ -316,6 +318,7 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     const float t_track = p->track / 100.0f;
     const float t_mix = p->mix / 100.0f;
     const float t_out = powf(10.0f, p->out / 20.0f);
+    const float t_login = p->in * LOG_DB;
 
     /* Controls glide per block: one-pole toward the target over the block,
      * reached by a straight ramp across it. A 10 ms glide; no per-sample
@@ -324,6 +327,7 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     if (f->fresh) {
         f->s_volts = t_volts; f->s_sym = t_sym; f->s_track = t_track;
         f->s_mix = t_mix; f->s_out = t_out; f->s_tone = p->tone; f->s_low = p->low;
+        f->s_login = t_login;
     }
     const float v0 = f->s_volts, v1 = v0 + (t_volts - v0) * kb;
     const float sy0 = f->s_sym, sy1 = sy0 + (t_sym - sy0) * kb;
@@ -337,7 +341,10 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     /* volts glide in log, where the level table is indexed: FOLD maps to
      * volts exponentially, so this is the same glide */
     const float lv0 = logf(v0), dlv = (logf(v1) - lv0) * inv;
-    float volts = v0, sym_v = sy0 * v0, track = tr0, mix = mx0, out = ou0, log_v = lv0;
+    const float li0 = f->s_login, li1 = li0 + (t_login - li0) * kb;
+    f->s_login = li1;
+    const float dli = (li1 - li0) * inv;
+    float volts = v0, sym_v = sy0 * v0, track = tr0, mix = mx0, out = ou0, log_v = lv0, log_in = li0;
 
     f->s_tone += (p->tone - f->s_tone) * kb;
     f->s_low += (p->low - f->s_low) * kb;
@@ -364,7 +371,7 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
     const int M = FF_DLY - 1;
 
     for (int i = 0; i < frames; i++) {
-        volts += dv; sym_v += dsy; track += dtr; mix += dmx; out += dou; log_v += dlv;
+        volts += dv; sym_v += dsy; track += dtr; mix += dmx; out += dou; log_v += dlv; log_in += dli;
         const int w = f->dpos, r = (f->dpos - lat) & M;
         f->dpos = (f->dpos + 1) & M;
 
@@ -434,12 +441,16 @@ void fivefold_process(fivefold *f, float *lr, int frames) {
          * for the drive the folder ACTUALLY sees, and env puts the input's
          * level back. Taking the table at FOLD's volts alone, as if every
          * input were full scale, gave anything too quiet to fold the whole
-         * makeup: chorus hiss under a note came out up to 20 dB louder. */
+         * makeup: chorus hiss under a note came out up to 20 dB louder.
+         * INPUT is drive: all of it at TRACK 0, none at TRACK 100, where
+         * TRACK sets the drive itself. The gain back puts the input's own
+         * level back either way, so INPUT changes the folds, not the level. */
         const float env = f->env > ENV_MIN ? f->env : ENV_MIN;
         const float log_e = logf(env);
         const float log_c = log_e > LOG_FLOOR ? log_e : LOG_FLOOR;
-        const float g_in = expf(-track * log_c);
-        const float log_drive = log_v + log_e - track * log_c;   /* volts the folder swings to */
+        const float log_g = (1.0f - track) * log_in - track * log_c;
+        const float g_in = expf(log_g);
+        const float log_drive = log_v + log_e + log_g;   /* volts the folder swings to */
         const float comp = level_comp(log_drive);
         f->gback[w] = log_drive < 0.0f ? comp / (K_DIRECT * volts * g_in)   /* linear: undo 5 V/V */
                                        : comp * env / K_DIRECT;

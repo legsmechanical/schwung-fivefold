@@ -28,6 +28,7 @@ typedef struct {
  * into range and ignores anything that does not parse. */
 typedef struct { const char *key; float lo, hi; } ff_field;
 static const ff_field kFields[] = {
+    { "in",     FF_IN_MIN,    FF_IN_MAX },
     { "fold",   FF_FOLD_MIN,  FF_FOLD_MAX },
     { "sym",    -FF_SYM_MAX,  FF_SYM_MAX },
     { "track",  0.0f,         100.0f },
@@ -39,6 +40,7 @@ static const ff_field kFields[] = {
 };
 
 static float *slot(fivefold_params *p, const char *key) {
+    if (!strcmp(key, "in"))    return &p->in;
     if (!strcmp(key, "fold"))  return &p->fold;
     if (!strcmp(key, "sym"))   return &p->sym;
     if (!strcmp(key, "track")) return &p->track;

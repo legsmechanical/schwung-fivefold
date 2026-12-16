@@ -346,6 +346,42 @@ static void test_mix_out(void) {
     CHECK(fabs(db(tone_amp(tail(), 1000) / 0.1) - 6) < 0.15, "OUT +6: %.3f dB", db(tone_amp(tail(), 1000) / 0.1));
 }
 
+/* INPUT is drive: at TRACK 0 it moves the folds and not the level (the
+ * gain back restores the input's own); at TRACK 100 it does nothing, as
+ * TRACK sets the drive itself. */
+static void test_input(void) {
+    printf("INPUT drives the folder at TRACK 0, not the level; nothing at TRACK 100\n");
+    double cen[3];
+    const float in[3] = { -12, 0, 12 };
+    for (int k = 0; k < 3; k++) {
+        fivefold f; fresh(&f); f.p.fold = 60; f.p.track = 0; f.p.in = in[k];
+        sine(buf, LEN, 220, 0.5);
+        run(&f, buf, LEN);
+        cen[k] = centroid(tail(), 220);
+    }
+    printf("    TRACK 0: centroid %.0f / %.0f / %.0f Hz at INPUT -12 / 0 / +12\n", cen[0], cen[1], cen[2]);
+    CHECK(cen[1] > 1.5 * cen[0] && cen[2] > 1.2 * cen[1], "INPUT does not drive the folds: %.0f %.0f %.0f", cen[0], cen[1], cen[2]);
+    double rms[3];
+    for (int k = 0; k < 3; k++) {
+        fivefold f; fresh(&f); f.p.fold = 60; f.p.track = 0; f.p.in = in[k];
+        sine(buf, LEN, 220, 0.5);
+        run(&f, buf, LEN);
+        double ss = 0;
+        for (int i = 0; i < AN; i++) ss += tail()[2 * i] * tail()[2 * i];
+        rms[k] = 10 * log10(ss / AN / (0.5 * 0.5 / 2));
+    }
+    printf("    TRACK 0: loudness %+.1f / %+.1f / %+.1f dB\n", rms[0], rms[1], rms[2]);
+    for (int k = 0; k < 3; k++) CHECK(fabs(rms[k]) < 5.0, "INPUT %.0f moves the level %+.1f dB", in[k], rms[k]);
+    double t100[2];
+    for (int k = 0; k < 2; k++) {
+        fivefold f; fresh(&f); f.p.fold = 60; f.p.in = k ? 12.0f : -12.0f;
+        sine(buf, LEN, 220, 0.3);
+        run(&f, buf, LEN);
+        t100[k] = tone_amp(tail(), 220);
+    }
+    CHECK(fabs(db(t100[1] / t100[0])) < 0.05, "INPUT moves TRACK 100 by %.3f dB", db(t100[1] / t100[0]));
+}
+
 /* A synth's own low noise (a chorus's hiss) must leave at the level it came
  * in. The level table restored a full-scale wave's loudness to everything,
  * so hiss too quiet to fold got the whole makeup (+20 dB at FOLD 100,
@@ -541,6 +577,7 @@ int main(void) {
     test_mix_out();
     test_quiet_on_offset();
     test_hiss();
+    test_input();
     test_dc_and_silence();
     test_no_clicks();
     test_corners();

@@ -5,7 +5,7 @@ modeled on the **Buchla 259**'s timbre circuit: five folding cells in parallel. 
 cell's threshold and its peaks fold back on themselves, one cell after another, so the harmonics
 sweep and shift as you turn it up instead of piling up the way a clipper's do.
 
-One audio effect, one page of seven knobs, about half a percent of a core.
+One audio effect, one page of eight knobs in signal order, about half a percent of a core.
 
 ## Quick start
 
@@ -19,13 +19,14 @@ One audio effect, one page of seven knobs, about half a percent of a core.
 
 | Knob | Range | What it does |
 |---|---|---|
+| IN | -12..+24 dB | Drive into the folder, at TRACK 0: turn it up for a quiet synth that will not fold, down for a hot one. It changes the folds, not the level. At TRACK 100 it does nothing, because TRACK sets the drive itself |
 | FOLD | 0..100 % | How hard the sound drives the folder. 0 is the edge of the first fold; 100 folds through all five cells |
 | SYM | -100..+100 % | Offsets the wave before it folds. 0 gives odd harmonics only; away from 0 the two halves fold differently and even harmonics come in |
 | TRACK | 0..100 % | 100 folds every note the same way however loud it is, then gives it back its own envelope. 0 folds by input level, like the hardware: louder means more folds. It lifts a quiet sound by at most 30 dB, so a synth's hiss or noise floor is not folded up to the level of its notes |
 | TONE | 0..100 % | Low-pass on the folded sound. 100 % is open (the default); 41 % is 1.3 kHz, the 259's filter; 50 % is 2 kHz; 0 % is 200 Hz |
 | LOW | 0..100 % | Everything below this frequency skips the folder and stays clean. 0 % is off; 41 % is 100 Hz, 59 % is 200 Hz, 100 % is 1 kHz |
-| MIX | 0..100 % | Dry against folded |
 | OUT | -24..+12 dB | Output level |
+| MIX | 0..100 % | Dry against folded |
 
 TONE and LOW are frequency knobs that sweep by pitch rather than by Hz: each detent is the same
 musical interval (about a third of a semitone), so the whole knob is useful.

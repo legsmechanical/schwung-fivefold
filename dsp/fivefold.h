@@ -45,6 +45,8 @@
 #define FF_LOW_MAX       100.0f    /* % -> 1000 Hz */
 #define FF_LOW_HZ_LO     20.0f
 #define FF_LOW_HZ_HI     1000.0f
+#define FF_IN_MIN        -12.0f    /* dB: drive into the folder */
+#define FF_IN_MAX        24.0f
 #define FF_OUT_MIN       -24.0f    /* dB */
 #define FF_OUT_MAX       12.0f
 
@@ -67,6 +69,7 @@ typedef struct {
     float tone;     /* knob %; FF_TONE_MAX = open */
     float low;      /* knob %; FF_LOW_MIN = off */
     float mix;      /* %, 0..100 */
+    float in;       /* dB */
     float out;      /* dB */
 } fivefold_params;
 
@@ -104,7 +107,7 @@ typedef struct {
     double al[2 * FF_SEGS + 1], be[2 * FF_SEGS + 1], ga[2 * FF_SEGS + 1];   /* F2 = al v^3 + be v^2 + ga v */
     float gback[FF_DLY];      /* TRACK's gain back, delayed with the signal */
     int dpos, latency;        /* base-rate frames through the resamplers */
-    float s_volts, s_sym, s_track, s_mix, s_out, s_tone, s_low;
+    float s_volts, s_sym, s_track, s_mix, s_out, s_tone, s_low, s_login;
     float env, env_rel;       /* TRACK's peak follower */
     int hold, hold_n;
     float bk_cur, bk_prev;    /* peaks in this 25 ms bucket and the last */

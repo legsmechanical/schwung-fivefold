@@ -22,6 +22,21 @@
    "title": "Controls",
    "children": [
     {
+     "title": "Input",
+     "lines": [
+      "Drive into the",
+      "folder, -12 to +24 dB.",
+      "",
+      "Turn it up when a",
+      "quiet synth will not",
+      "fold. It changes the",
+      "folds, not the level.",
+      "At TRACK 100 it does",
+      "nothing: TRACK sets",
+      "the drive."
+     ]
+    },
+    {
      "title": "Fold",
      "lines": [
       "How hard the signal",
@@ -99,16 +114,16 @@
      ]
     },
     {
-     "title": "Mix",
-     "lines": [
-      "Folded against dry."
-     ]
-    },
-    {
      "title": "Output",
      "lines": [
       "Output level, -24 to",
       "+12 dB."
+     ]
+    },
+    {
+     "title": "Mix",
+     "lines": [
+      "Folded against dry."
      ]
     }
    ]
